@@ -1,0 +1,11 @@
+smartctl 7.5 2025-04-30 r5714 [x86_64-linux-6.18.58-Unraid] (local build)
+Copyright (C) 2002-25, Bruce Allen, Christian Franke, www.smartmontools.org
+
+=== START OF READ SMART DATA SECTION ===
+SMART Attributes Data Structure revision number: 16
+Vendor Specific SMART Attributes with Thresholds:
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  5 Reallocated_Sector_Ct   0x0033   200   200   140    Pre-fail  Always       -       0
+194 Temperature_Celsius     0x0022   114   109   000    Old_age   Always       -       40
+197 Current_Pending_Sector  0x0032   200   200   000    Old_age   Always       -       0
+199 UDMA_CRC_Error_Count    0x0032   200   200   000    Old_age   Always       -       0

@@ -1,0 +1,95 @@
+Menu="Bulkhead:4"
+Title="Settings"
+Tag="gear"
+Markdown="false"
+---
+<?php
+require_once "$docroot/plugins/unraid-bulkhead/include/page.php";
+$d = bh_page_data();
+$bh_v = bh_asset_v();
+$cfg = $d['cfg'];
+$m = $d['mem'];
+$total = (int)($m['MemTotal'] ?? 0);
+$plan = $d['plan'];
+$rec = $d['rec'];
+$os = $d['oomd'];
+$dk = $plan['docker'] ?? [];
+$pr = $plan['protect'] ?? [];
+$plugins = $plan['plugins'] ?? [];
+$biggestPlugin = $plugins ? array_reduce($plugins, fn($c, $p) => $c === null || $p['rss'] > $c['rss'] ? $p : $c) : null;
+$thrNow = $total > 0 ? min((int)($total * (int)$cfg['OOM_MIN_PCT'] / 100), (int)$cfg['OOM_MIN_MB'] * BH_MiB) : 0;
+$obs = fn($s) => $s >= 86400 ? sprintf('%.1f days', $s / 86400) : sprintf('%.1f h', $s / 3600);
+$modeHint = 'Off: does nothing (and puts back what enforce set). Observe: works out what it would do and shows it on the Status and Caps tabs, changes nothing. Enforce: does it.';
+/* [key, label, hint (what it does, why, ex.), now (what Bulkhead sees and recommends), tooltip (source)] */
+$rows = [
+  ['h', 'Docker'],
+  ['DOCKER_CAP_MODE', 'Docker cap mode', "One cap on all containers together. When they reach it, the kernel reclaims and kills inside Docker only, so the host (SSH, the web GUI, the array) keeps its memory. ex. observe for the first days, then enforce. $modeHint",
+    'Now: ' . (empty($dk['stats']['exists']) ? 'Docker is not running.' : 'Docker uses ' . bh_fmt($dk['stats']['current'] ?? null) . ', cap in force ' . (is_int($dk['stats']['max'] ?? null) ? bh_fmt($dk['stats']['max']) : 'none') . '.') .
+    ' Recommendation: enforce once the observed peak (Caps tab) stays below the cap with room to spare, and after at least a day of observation.', 'Writes /sys/fs/cgroup/docker/memory.max'],
+  ['DOCKER_CAP', 'Docker cap', 'A share of RAM (10% to 95%) or a size. ex. 75% keeps a quarter of RAM for the host, the ZFS cache and VMs; 24G on a 32G server is the same. Never written below what Docker uses at that moment.',
+    'Now: ' . (($t = bh_docker_target($cfg, $total)) !== null ? $cfg['DOCKER_CAP'] . ' = ' . bh_fmt($t) . ' of ' . bh_fmt($total) . ' RAM.' : '') . (!empty($rec['docker']['suggest']) ? ' Observed peak ' . bh_fmt($rec['docker']['peak']) . ' over ' . $obs($rec['docker']['observed_s']) . '; suggested ' . bh_fmt_cfg($rec['docker']['suggest']) . ($rec['docker']['enough'] ? '' : ' (too little data yet)') . '.' : '') .
+    (is_int($dk['stats']['peak'] ?? null) ? ' Peak since Docker started: ' . bh_fmt($dk['stats']['peak']) . ' (includes anything before Bulkhead, an incident too).' : ''), 'Docker\'s cgroup: /sys/fs/cgroup/docker'],
+  ['CONTAINER_CAP_MODE', 'Container caps mode', "A cap per container, so one container that runs away is stopped by the kernel before it uses up the Docker cap that all share. Set the caps on the Caps tab. ex. observe. $modeHint",
+    'Now: ' . count($plan['containers'] ?? []) . ' containers, ' . count(array_filter($plan['containers'] ?? [], fn($c) => $c['own_limit'] > 0)) . ' with a limit in their own template (left as they are).', 'Writes /sys/fs/cgroup/docker/<id>/memory.max'],
+  ['CONTAINER_DEFAULT_CAP', 'Default container cap', 'The cap of every container that has none of its own and none on the Caps tab. Empty = no default. ex. empty, and set caps per container from their peaks; or 4G when no container should ever need more. Docker sets the value again when a container is recreated; Bulkhead writes it back within a scan.',
+    'Recommendation: leave empty; a single default either cuts a large container (a media server transcoding) or protects nothing for the small ones.', 'Settings file bulkhead.cfg'],
+  ['h', 'Plugin daemons'],
+  ['PLUGIN_CAP_MODE', 'Plugin caps mode', "Puts each plugin's background processes into their own group (bulkhead-plugins/<plugin>) with a cap. A plugin daemon that leaks then stops at its cap instead of taking the server down. ex. observe. $modeHint",
+    'Now: ' . count($plugins) . ' plugins with processes' . ($biggestPlugin ? ', largest ' . $biggestPlugin['name'] . ' ' . bh_fmt($biggestPlugin['rss']) . ' RSS' : '') . '.', 'Creates /sys/fs/cgroup/bulkhead-plugins/<plugin>'],
+  ['PLUGIN_DEFAULT_CAP', 'Default plugin cap', 'The cap of each plugin group, unless the Caps tab sets another. ex. 2G: far above what a plugin daemon normally needs (tens of MiB), low enough that a leak cannot take the server. Never written below what its processes use.',
+    $biggestPlugin ? 'Now: the largest plugin uses ' . bh_fmt($biggestPlugin['rss']) . '.' : 'Now: no plugin process found.', 'Settings file bulkhead.cfg'],
+  ['PLUGIN_PATTERNS', 'Extra plugin patterns', 'For daemons Bulkhead cannot link to a plugin by their files: name=regex pairs separated by ";", matched against the program name and its arguments. ex. mydaemon=^/opt/mydaemon/. Leave empty when the Caps tab already lists the plugin.',
+    '', 'Settings file bulkhead.cfg'],
+  ['h', 'Protection of SSH and the web GUI'],
+  ['PROTECT_MODE', 'Protection mode', "Moves sshd (the listener), emhttpd, nginx with its workers, the Unraid API and rsyslogd into bulkhead-protected, a group whose reserve the kernel does not reclaim; anything else they start goes back out at the next scan. The php-fpm master stays where it is, because the workers it starts would be born in the group. Bulkhead's OOM killer never takes these programs (php-fpm and nginx: the master; their workers are judged together, as one pool). oom_score_adj is not changed: a value set on emhttpd is inherited by Docker, shfs and plugin daemons started at array start. When memory runs short, you can still log in and use the web GUI. ex. observe, then enforce. $modeHint",
+    'Now: ' . count($pr['procs'] ?? []) . ' processes, ' . bh_fmt($pr['rss'] ?? 0) . ' RSS.', 'Creates /sys/fs/cgroup/bulkhead-protected; writes /proc/<pid>/oom_score_adj'],
+  ['PROTECT_RESERVE', 'Reserve', 'Memory the kernel keeps for the protected set (memory.min and memory.low). At most 10% of RAM: too much protected memory makes the kernel kill elsewhere sooner. ex. 512M: SSH and the GUI need about 100 to 300 MiB.',
+    'Now: the protected set uses ' . bh_fmt($pr['rss'] ?? 0) . '; recommended ' . bh_fmt_cfg(min(max(512 * BH_MiB, bh_round_up((int)(($pr['rss'] ?? 0) * 1.25), 128 * BH_MiB)), max(128 * BH_MiB, intdiv(intdiv($total, 10), 64 * BH_MiB) * 64 * BH_MiB))) . ' (that plus a quarter, at least 512M, at most 10% of RAM).', '/sys/fs/cgroup/bulkhead-protected/memory.min'],
+  ['h', 'Early OOM killer'],
+  ['OOM_MODE', 'Early OOM killer mode', "Watches available memory twice a second. When it stays under the threshold for the sustain time, it ends the process with the highest oom_score outside the protected set, before the kernel's own OOM killer would act (which often comes only after minutes of a frozen server). ex. observe for the first days, then enforce. $modeHint",
+    'Now: ' . (isset($os['available_kB']) ? 'available ' . bh_fmt((int)$os['available_kB'] * 1024) . ', threshold ' . bh_fmt((int)$os['threshold_kB'] * 1024) . '.' : 'no status (the killer is off or not running).'), 'bulkhead-oomd; status in /var/lib/unraid-bulkhead/oomd.status'],
+  ['OOM_MIN_PCT', 'Threshold (% of RAM)', 'The killer acts below this share of RAM or below the size below, whichever is smaller. ex. 5. Raise it on a server with little RAM.',
+    'Now: ' . $cfg['OOM_MIN_PCT'] . '% of ' . bh_fmt($total) . ' = ' . bh_fmt((int)($total * (int)$cfg['OOM_MIN_PCT'] / 100)) . '; threshold in use ' . bh_fmt($thrNow) . '.', 'bulkhead-oomd --min-pct'],
+  ['OOM_MIN_MB', 'Threshold (MiB)', 'The same as a size. ex. 1536: under 1.5 GiB available, Unraid starts to stall on large servers. Available = MemAvailable plus the part of the ZFS cache (ARC) the kernel can give back.',
+    'Now: ' . bh_fmt((int)$cfg['OOM_MIN_MB'] * BH_MiB) . '.', 'bulkhead-oomd --min-mb; /proc/meminfo, /proc/spl/kstat/zfs/arcstats'],
+  ['OOM_SUSTAIN', 'Sustain (seconds)', 'How long memory must stay under the threshold before a kill. ex. 10: a short dip (a large file copy) passes, a runaway process does not. 0 acts at once.', '', 'bulkhead-oomd --sustain'],
+  ['OOM_MIN_VICTIM_MB', 'Smallest process to kill (MiB)', 'A process smaller than this is never killed: ending it would not free enough. When nothing is this large, the log says no-victim. ex. 256.', '', 'bulkhead-oomd --min-victim-mb'],
+  ['OOM_PROTECT_EXTRA', 'Never kill also', 'More program names the killer never picks, separated by commas (as ps shows them, 15 characters at most). ex. plex,postgres. A name matches every process of that name, in containers too, and a program can choose its own name: list only programs whose memory use you accept. sshd, the web GUI, the array (shfs, the mover and everything it starts), Docker and libvirt themselves are never picked anyway; those are recognised by their exact program file on the server, not by name.', '', 'bulkhead-oomd --protect'],
+  ['PROTECT_VMS', 'Never kill VMs', 'Keeps the killer off virtual machines (qemu). ex. yes: a killed VM is a hard power-off of its guest. No lets the killer end a VM that uses the most memory.', '', 'bulkhead-oomd --protect-cgroup /machine'],
+  ['h', 'Notifications and history'],
+  ['NOTIFY', 'Notifications', 'An Unraid notification for every kill (alert), and for would-kill and no-victim (warning, at most one in 10 minutes). ex. yes.', '', '/usr/local/emhttp/webGui/scripts/notify'],
+  ['SCAN_INTERVAL', 'Scan every (seconds)', 'How often the caps and the protection are checked and applied. ex. 30. Shorter catches a recreated container sooner; Docker events also trigger a scan.', '', 'bulkheadd'],
+  ['SAMPLE_INTERVAL', 'Sample every (seconds)', 'How often memory is recorded for the history and the peaks. ex. 60. The history is in RAM: 7 days of the totals, 2 days per group.', '', '/var/lib/unraid-bulkhead/*.csv'],
+  ['FLASH_INTERVAL', 'Copy to flash every (minutes)', 'The history is copied to the flash drive as one file, only when it changed. ex. 60: 24 writes a day at most, so the flash drive does not wear; also at stop, and soon after a kill.', '', '/boot/config/plugins/unraid-bulkhead/diag/'],
+  ['RECOMMEND_FACTOR', 'Suggestion factor', 'Suggested caps are the observed peak times this. ex. 1.5: room for growth and for a job that has not run yet.', '', 'Caps tab'],
+];
+$ctl = function (string $k) use ($cfg): string {
+  $t = bh_schema()[$k][1];
+  $v = $cfg[$k];
+  if ($t === 'mode' || $t === 'yesno') {
+    $opts = $t === 'mode' ? BH_MODES : ['yes', 'no'];
+    $h = '<select id="bh-cfg-' . $k . '" data-key="' . $k . '"' . ($t === 'mode' ? ' data-mode="1" data-was="' . bh_h($v) . '"' : '') . '>';
+    foreach ($opts as $o) $h .= '<option value="' . $o . '"' . ($o === $v ? ' selected' : '') . '>' . $o . '</option>';
+    return $h . '</select>';
+  }
+  return '<input type="text" id="bh-cfg-' . $k . '" data-key="' . $k . '" value="' . bh_h($v) . '" placeholder="' . bh_h(bh_schema()[$k][0]) . '">';
+};
+?>
+<link rel="stylesheet" href="/plugins/unraid-bulkhead/assets/bulkhead.css?v=<?=$bh_v?>">
+<div id="bh-settings" class="bh-app">
+  <p class="bh-hint">A fresh install has every feature in observe: Bulkhead shows what it would do and changes nothing. Switch a feature to enforce once its numbers look right to you. Stopping or removing the plugin puts back every value it changed.</p>
+<?php foreach ($d['cfg_errors'] as $e): ?>
+  <p class="bh-hint bh-lvl-act">Setting not used: <?=bh_h($e)?></p>
+<?php endforeach; ?>
+  <table class="bh-settings">
+<?php foreach ($rows as $r): if ($r[0] === 'h'): ?>
+    <tr><th colspan="2" class="bh-h"><?=bh_h($r[1])?></th></tr>
+<?php else: ?>
+    <tr><td><label for="bh-cfg-<?=$r[0]?>" title="<?=bh_h($r[4] . ' (default ' . (bh_schema()[$r[0]][0] === '' ? 'empty' : bh_schema()[$r[0]][0]) . ')')?>"><?=bh_h($r[1])?>:</label></td><td><?=$ctl($r[0])?></td></tr>
+    <tr><td></td><td class="bh-hint"><?=bh_h($r[2])?><?php if ($r[3] !== ''): ?><br><span class="bh-now"><?=bh_h($r[3])?></span><?php endif; ?></td></tr>
+<?php endif; endforeach; ?>
+    <tr><td></td><td><button type="button" class="bh-btn" id="bh-settings-save">Apply</button></td></tr>
+  </table>
+  <p class="bh-hint" id="bh-settings-note" role="status"></p>
+</div>
+<script src="/plugins/unraid-bulkhead/assets/bulkhead.js?v=<?=$bh_v?>"></script>

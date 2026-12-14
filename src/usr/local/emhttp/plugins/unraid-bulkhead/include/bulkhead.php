@@ -1,0 +1,1229 @@
+<?php
+/* Bulkhead core: paths, settings, the process and cgroup readers, the apply/restore of caps and protection, the
+ * sampler, peaks, recommendations and assessments. Used by the daemon (usr/local/sbin/bulkheadd), the CLI
+ * (usr/local/bin/bulkhead) and the pages. BH_ROOT prefixes every path, for the tests.
+ *
+ * Safety model: every feature has a mode, off / observe / enforce. Observe computes the same plan as enforce and
+ * writes nothing. Every value Bulkhead writes (cgroup files, oom_score_adj) is recorded with the value it replaced
+ * in originals.json, and restore puts back exactly those, only where the value is still the one Bulkhead set. */
+const BH_PLUGIN = 'unraid-bulkhead';
+const BH_MODES = ['off', 'observe', 'enforce'];
+const BH_MiB = 1048576;
+const BH_GiB = 1073741824;
+const BH_PROTECT_GROUP = 'bulkhead-protected';
+const BH_PLUGIN_GROUP = 'bulkhead-plugins';
+/* processes Bulkhead never moves, caps or lets its killer choose: the array, Docker/VM plumbing, the management plane */
+const BH_NEVER = ['init', 'sshd', 'emhttpd', 'emhttp', 'nginx', 'php-fpm', 'rsyslogd', 'shfs', 'mover', 'move', 'dockerd',
+  'containerd', 'containerd-shim', 'docker-proxy', 'libvirtd', 'virtlogd', 'bulkheadd', 'bulkhead-oomd', 'udevd',
+  'elogind-daemon', 'agetty', 'crond', 'acpid', 'smbd', 'nmbd', 'winbindd', 'wsdd2', 'avahi-daemon', 'rpcbind', 'rpc.mountd',
+  'rpc.statd', 'ntpd', 'chronyd', 'dhcpcd', 'unraid-api', 'atd', 'inetd', 'mdcmd', 'emcmd'];
+/* Identities are exact: the executable (readlink /proc/PID/exe) and, for scripts, argv entries, never a substring and
+ * never a name alone, because a program picks its own name and command line. They count only for a host process
+ * (bh_host_root): uid 0, the mount namespace of pid 1 (a container sees its own /usr/sbin/nginx), the root cgroup or a
+ * Bulkhead group. Paths measured on 7.3.6 (two servers) and 7.4.0 (a test VM), 2026-12-13. */
+const BH_IDENT = [
+  'sshd' => [['/usr/sbin/sshd', []]],
+  'emhttpd' => [['/usr/libexec/unraid/emhttpd', []], ['/usr/local/sbin/emhttpd', []]],
+  /* the daemons only (started by init, ppid 1), not their workers: a worker pile-up must stay killable, and the
+   * master starts new workers on demand. Measured on a test VM 2026-12-14. */
+  'nginx' => [['/usr/sbin/nginx', [], 1]],
+  'php-fpm' => [['/usr/sbin/php-fpm', [], 1]],
+  'rsyslogd' => [['/usr/sbin/rsyslogd', []]],
+  /* node rewrites its title: on 7.3.6 and 7.4.0 the API's argv is one string, its comm "node /usr/local" */
+  'unraid-api' => [['/usr/local/bin/node', [0 => 'node /usr/local/unraid-api/dist/main.js']], ['/usr/local/bin/node', [1 => '/usr/local/unraid-api/dist/main.js']]],
+  'bulkhead' => [['/usr/bin/php', [1 => '/usr/local/sbin/bulkheadd']], ['/usr/local/sbin/bulkhead-oomd', []]],
+];
+/* the mover and everything it starts: a host process whose ancestor is one of these is never capped or killed.
+ * Unraid runs /usr/local/sbin/mover with bash (argv[1]) and /usr/libexec/unraid/move; Mover Tuning runs
+ * "mover /usr/local/emhttp/plugins/ca.mover.tuning/age_mover" (bash) and mover.php. */
+const BH_MOVER_IDENT = [
+  ['/bin/bash', [1 => '/usr/local/sbin/mover']], ['/bin/bash', [0 => '/usr/local/sbin/mover']],
+  ['/bin/bash', [0 => 'mover', 1 => '/usr/local/emhttp/plugins/ca.mover.tuning/age_mover']],
+  ['/bin/bash', [1 => '/usr/local/emhttp/plugins/ca.mover.tuning/age_mover']],
+  ['/usr/bin/php', [1 => '/usr/local/emhttp/plugins/ca.mover.tuning/mover.php']],
+  ['/usr/libexec/unraid/move', []],
+];
+/* web servers whose workers the early OOM killer judges together, as one pool under their master (BH_IDENT entries):
+ * fifty php-fpm workers of 200 MiB are one cause, though each alone is smaller than any bystander */
+const BH_POOL_IDENT = [['/usr/sbin/php-fpm', [], 1], ['/usr/sbin/nginx', [], 1]];
+/* host system programs the early OOM killer never picks (same host-process rule); nginx and php-fpm are in BH_IDENT
+ * as masters only */
+const BH_NEVER_EXE = ['/sbin/init', '/usr/sbin/sshd', '/usr/libexec/unraid/emhttpd', '/usr/local/sbin/emhttpd', '/usr/sbin/rsyslogd', '/usr/libexec/unraid/shfs', '/usr/libexec/unraid/move', '/usr/bin/dockerd',
+  '/usr/bin/containerd', '/usr/bin/containerd-shim-runc-v2', '/usr/bin/docker-proxy', '/usr/sbin/libvirtd', '/usr/sbin/virtlogd',
+  '/sbin/udevd', '/lib64/elogind/elogind', '/sbin/agetty', '/usr/sbin/crond', '/usr/sbin/acpid', '/usr/sbin/smbd', '/usr/sbin/nmbd',
+  '/usr/sbin/winbindd', '/usr/sbin/wsdd2', '/usr/sbin/rpc.mountd', '/sbin/dhcpcd', '/usr/sbin/atd', '/usr/sbin/inetd'];
+const BH_INTERPRETERS = ['php', 'php-cli', 'python', 'python2', 'python3', 'perl', 'bash', 'sh', 'node', 'ruby', 'lua'];
+const BH_TIMELINE_KEEP = 7 * 86400;
+const BH_DETAIL_KEEP = 2 * 86400;
+const BH_KILL_FILES_KEEP = 200;
+
+/* Unraid's PHP CLI has no date.timezone (UTC); the server's zone is the one in Settings, Date and Time */
+if (!ini_get('date.timezone')) {
+  $bh_tz = @readlink('/etc/localtime');
+  if (is_string($bh_tz) && preg_match('#zoneinfo/(.+)$#', $bh_tz, $bh_m) === 1 && in_array($bh_m[1], timezone_identifiers_list(), true)) date_default_timezone_set($bh_m[1]);
+  unset($bh_tz, $bh_m);
+}
+
+/* ---------- paths and small helpers ---------- */
+function bh_root(): string { return rtrim((string)getenv('BH_ROOT'), '/'); }
+function bh_p(string $abs): string { return bh_root() . $abs; }
+function bh_flash(string $f = ''): string { return bh_p('/boot/config/plugins/' . BH_PLUGIN . ($f !== '' ? "/$f" : '')); }
+function bh_state(string $f = ''): string { return bh_p('/var/lib/' . BH_PLUGIN . ($f !== '' ? "/$f" : '')); }
+function bh_run(string $f = ''): string { return bh_p('/var/run/' . BH_PLUGIN . ($f !== '' ? "/$f" : '')); }
+function bh_cg(string $rel = ''): string { return bh_p('/sys/fs/cgroup' . ($rel !== '' ? '/' . ltrim($rel, '/') : '')); }
+function bh_proc(string $rel = ''): string { return bh_p('/proc' . ($rel !== '' ? "/$rel" : '')); }
+
+function bh_read(string $f, int $max = 1048576): ?string {
+  $h = @fopen($f, 'r');
+  if ($h === false) return null;
+  $s = @stream_get_contents($h, $max);   // grows as it reads; fread would allocate $max bytes at once
+  fclose($h);
+  return $s === false ? null : $s;
+}
+
+function bh_write_atomic(string $f, string $data): bool {
+  if (!is_dir(dirname($f)) && !@mkdir(dirname($f), 0755, true) && !is_dir(dirname($f))) return false;
+  $tmp = "$f.tmp." . getmypid();
+  if (@file_put_contents($tmp, $data) !== strlen($data)) { @unlink($tmp); return false; }
+  if (@rename($tmp, $f)) return true;
+  @unlink($tmp);
+  return false;
+}
+
+function bh_read_json(string $f, int $max = 16000000): ?array {
+  if (!is_file($f) || (int)@filesize($f) > $max) return null;
+  $d = json_decode((string)bh_read($f, $max), true);
+  return is_array($d) ? $d : null;
+}
+
+function bh_write_json(string $f, array $d): bool {
+  $j = json_encode($d, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+  return $j !== false && bh_write_atomic($f, $j . "\n");
+}
+
+/* A kernel interface file: one write(2) of the whole value; the answer is [ok, error text]. */
+function bh_write_sys(string $f, string $value): array {
+  $h = @fopen($f, 'w');
+  if ($h === false) return [false, 'cannot open ' . $f];
+  $n = @fwrite($h, $value);
+  $ok = @fclose($h) && $n === strlen($value);
+  if (!$ok) { $e = error_get_last(); return [false, 'write refused: ' . ($e['message'] ?? 'unknown')]; }
+  return [true, ''];
+}
+
+function bh_log(string $msg): void {
+  $line = '[bulkhead] ' . date('Y-m-d H:i:s') . " $msg\n";
+  if (@file_put_contents(bh_p('/var/log/bulkhead.log'), $line, FILE_APPEND) === false) fwrite(STDERR, $line);
+}
+
+/* one line in the system log, for every change Bulkhead makes to the system (never per scan) */
+function bh_syslog(string $msg): void {
+  bh_log($msg);
+  if (bh_root() === '' && function_exists('syslog')) { openlog('bulkhead', LOG_PID, LOG_DAEMON); syslog(LOG_NOTICE, $msg); closelog(); }
+}
+
+/* sizes: 512M, 2G, 1.5G, 24GiB, 1073741824; binary units */
+function bh_parse_size(string $s): ?int {
+  if (preg_match('/^\s*(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?\s*$/i', $s, $m) !== 1) return null;
+  $mult = ['' => 1, 'K' => 1024, 'M' => BH_MiB, 'G' => BH_GiB, 'T' => 1099511627776][strtoupper($m[2])];
+  $v = (float)$m[1] * $mult;
+  return $v >= 1 && $v < 9e18 ? (int)floor($v) : null;
+}
+
+function bh_fmt(?int $b): string {
+  if ($b === null) return '-';
+  if ($b < 0) return '-' . bh_fmt(-$b);
+  if ($b >= BH_GiB) return sprintf('%.1f GiB', $b / BH_GiB);
+  if ($b >= BH_MiB) return sprintf('%d MiB', (int)round($b / BH_MiB));
+  if ($b >= 1024) return sprintf('%d KiB', (int)round($b / 1024));
+  return "$b B";
+}
+
+/* a value Unraid's own fields and the cgroup files accept: whole MiB */
+function bh_fmt_cfg(int $b): string {
+  return $b % BH_GiB === 0 ? ($b / BH_GiB) . 'G' : (int)ceil($b / BH_MiB) . 'M';
+}
+
+function bh_round_up(int $b, int $step): int { return (int)(ceil($b / $step) * $step); }
+
+/* ---------- settings ---------- */
+/* key => [default, type, label]. Types: mode, size, size_or_empty, docker_cap, int:lo:hi, float:lo:hi, yesno, commlist, patterns */
+function bh_schema(): array {
+  return [
+    'DOCKER_CAP_MODE' => ['observe', 'mode'],
+    'DOCKER_CAP' => ['75%', 'docker_cap'],
+    'CONTAINER_CAP_MODE' => ['observe', 'mode'],
+    'CONTAINER_DEFAULT_CAP' => ['', 'size_or_empty'],
+    'PLUGIN_CAP_MODE' => ['observe', 'mode'],
+    'PLUGIN_DEFAULT_CAP' => ['2G', 'size'],
+    'PLUGIN_PATTERNS' => ['', 'patterns'],
+    'PROTECT_MODE' => ['observe', 'mode'],
+    'PROTECT_RESERVE' => ['512M', 'size'],
+    'OOM_MODE' => ['observe', 'mode'],
+    'OOM_MIN_PCT' => ['5', 'int:1:50'],
+    'OOM_MIN_MB' => ['1536', 'int:64:1048576'],
+    'OOM_SUSTAIN' => ['10', 'int:0:600'],
+    'OOM_MIN_VICTIM_MB' => ['256', 'int:0:1048576'],
+    'OOM_PROTECT_EXTRA' => ['', 'commlist'],
+    'PROTECT_VMS' => ['yes', 'yesno'],
+    'NOTIFY' => ['yes', 'yesno'],
+    'SCAN_INTERVAL' => ['30', 'int:10:3600'],
+    'SAMPLE_INTERVAL' => ['60', 'int:10:3600'],
+    'FLASH_INTERVAL' => ['60', 'int:60:1440'],
+    'RECOMMEND_FACTOR' => ['1.5', 'float:1.1:5'],
+  ];
+}
+
+/* The normalised value, or null when it is not valid for the key. */
+function bh_validate(string $key, string $v): ?string {
+  $s = bh_schema()[$key] ?? null;
+  if ($s === null) return null;
+  $v = trim($v);
+  $t = explode(':', $s[1]);
+  switch ($t[0]) {
+    case 'mode': return in_array($v, BH_MODES, true) ? $v : null;
+    case 'yesno': return in_array($v, ['yes', 'no'], true) ? $v : null;
+    case 'int':
+      if (preg_match('/^\d{1,8}$/', $v) !== 1) return null;
+      $n = (int)$v;
+      return $n >= (int)$t[1] && $n <= (int)$t[2] ? (string)$n : null;
+    case 'float':
+      if (preg_match('/^\d{1,3}(\.\d{1,2})?$/', $v) !== 1) return null;
+      return (float)$v >= (float)$t[1] && (float)$v <= (float)$t[2] ? $v : null;
+    case 'size':
+      $b = bh_parse_size($v);
+      return $b !== null && $b >= 64 * BH_MiB && $b <= 1024 * BH_GiB ? bh_fmt_cfg($b) : null;
+    case 'size_or_empty':
+      if ($v === '') return '';
+      return bh_validate_size_value($v);
+    case 'docker_cap':
+      if (preg_match('/^(\d{1,2})%$/', $v, $m) === 1) return (int)$m[1] >= 10 && (int)$m[1] <= 95 ? ((int)$m[1]) . '%' : null;
+      return bh_validate_size_value($v);
+    case 'commlist':
+      if ($v === '') return '';
+      $parts = array_values(array_filter(array_map('trim', explode(',', $v)), fn($x) => $x !== ''));
+      foreach ($parts as $p) if (preg_match('/^[A-Za-z0-9._:+-]{1,15}$/', $p) !== 1) return null;
+      return count($parts) <= 32 ? implode(',', $parts) : null;
+    case 'patterns':
+      if ($v === '') return '';
+      if (strlen($v) > 2000 || preg_match('/["\x00-\x1f\x7f]/', $v) === 1) return null;
+      $out = [];
+      foreach (preg_split('/\s*;\s*/', $v) as $item) {
+        if ($item === '') continue;
+        if (preg_match('/^([A-Za-z0-9._-]{1,64})=(.{1,200})$/', $item, $m) !== 1) return null;
+        if (@preg_match('~' . str_replace('~', '\~', $m[2]) . '~', '') === false) return null;
+        $out[] = "$m[1]=$m[2]";
+      }
+      return implode(';', $out);
+  }
+  return null;
+}
+
+function bh_validate_size_value(string $v): ?string {
+  $b = bh_parse_size($v);
+  return $b !== null && $b >= 128 * BH_MiB && $b <= 1024 * BH_GiB ? bh_fmt_cfg($b) : null;
+}
+
+/* Settings from the flash drive, never sourced: KEY="value" lines, known keys only, each checked. Returns [values, errors]. */
+function bh_config(): array {
+  $out = [];
+  foreach (bh_schema() as $k => $s) $out[$k] = $s[0];
+  $err = [];
+  $txt = bh_read(bh_flash('bulkhead.cfg'), 65536);
+  if ($txt === null) return [$out, $err];
+  foreach (preg_split('/\r?\n/', $txt) as $n => $line) {
+    if (trim($line) === '' || $line[0] === '#') continue;
+    /* only PHP reads this file (no shell sources it), so a value may hold \ and $ (regex patterns); every value is
+       still checked by bh_validate, which refuses quotes and control characters */
+    if (preg_match('/^([A-Z_]{1,40})="([^"\\x00-\\x1f]*)"$/', $line, $m) !== 1) { $err[] = 'line ' . ($n + 1) . ' is not KEY="value"'; continue; }
+    if (!isset($out[$m[1]])) { $err[] = "unknown key $m[1]"; continue; }
+    $v = bh_validate($m[1], $m[2]);
+    if ($v === null) { $err[] = "$m[1]=\"$m[2]\" is not valid, the default " . $out[$m[1]] . ' is used'; continue; }
+    $out[$m[1]] = $v;
+  }
+  return [$out, $err];
+}
+
+function bh_config_write(array $values): bool {
+  $lines = ["# Bulkhead settings. Written by the Settings tab; every value is checked on save and on read."];
+  foreach (bh_schema() as $k => $s) {
+    $v = array_key_exists($k, $values) ? bh_validate($k, (string)$values[$k]) : $s[0];
+    if ($v === null) return false;
+    $lines[] = "$k=\"$v\"";
+  }
+  return bh_write_atomic(bh_flash('bulkhead.cfg'), implode("\n", $lines) . "\n");
+}
+
+/* per-container and per-plugin caps chosen on the Caps tab: {"containers": {name: "4G"}, "plugins": {name: "512M"}} */
+function bh_caps(): array {
+  $d = bh_read_json(bh_flash('caps.json'), 1000000) ?? [];
+  $out = ['containers' => [], 'plugins' => []];
+  foreach (['containers', 'plugins'] as $kind) {
+    foreach ((array)($d[$kind] ?? []) as $name => $v) {
+      if (!is_string($name) || preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/', $name) !== 1 || !is_string($v)) continue;
+      $ok = bh_validate_size_value($v);
+      if ($ok !== null) $out[$kind][$name] = $ok;
+    }
+  }
+  return $out;
+}
+
+function bh_caps_write(array $caps): bool { return bh_write_json(bh_flash('caps.json'), $caps); }
+
+/* ---------- memory and processes ---------- */
+function bh_meminfo(): array {
+  $m = [];
+  foreach (explode("\n", (string)bh_read(bh_proc('meminfo'))) as $l) {
+    if (preg_match('/^(\w+(?:\(\w+\))?):\s+(\d+)/', $l, $x) === 1) $m[$x[1]] = (int)$x[2] * 1024;
+  }
+  $m['ARC'] = 0; $m['ARC_reclaimable'] = 0;
+  $arc = bh_read(bh_proc('spl/kstat/zfs/arcstats'));
+  if ($arc !== null && preg_match('/^size\s+\d+\s+(\d+)/m', $arc, $s) === 1) {
+    $m['ARC'] = (int)$s[1];
+    if (preg_match('/^c_min\s+\d+\s+(\d+)/m', $arc, $c) === 1) $m['ARC_reclaimable'] = max(0, (int)$s[1] - (int)$c[1]);
+  }
+  $m['available'] = ($m['MemAvailable'] ?? 0) + $m['ARC_reclaimable'];
+  return $m;
+}
+
+function bh_psi(): ?array {
+  $t = bh_read(bh_proc('pressure/memory'));
+  if ($t === null) return null;
+  $o = [];
+  foreach (['some', 'full'] as $k) if (preg_match("/^$k avg10=([\d.]+) avg60=([\d.]+)/m", $t, $m) === 1) $o[$k] = [(float)$m[1], (float)$m[2]];
+  return $o;
+}
+
+/* Every user process: pid, ppid, comm, start (clock ticks), rss (bytes), cgroup path, argv (never stored or shown), exe. */
+function bh_procs(): array {
+  $out = [];
+  $page = 4096;
+  foreach (@scandir(bh_proc()) ?: [] as $d) {
+    if (!ctype_digit($d)) continue;
+    $st = bh_read(bh_proc("$d/stat"), 4096);
+    if ($st === null || ($l = strpos($st, '(')) === false || ($r = strrpos($st, ')')) === false) continue;
+    $f = explode(' ', substr($st, $r + 2));
+    if (count($f) < 22) continue;
+    $flags = (int)$f[6];
+    if ($flags & 0x00200000) continue;   // kernel thread
+    $cg = '';
+    if (preg_match('/^0::(\S*)/m', (string)bh_read(bh_proc("$d/cgroup"), 4096), $m) === 1) $cg = $m[1];
+    $cmd = (string)bh_read(bh_proc("$d/cmdline"), 8192);
+    $argv = $cmd === '' ? [] : explode("\0", rtrim($cmd, "\0"));
+    $exe = @readlink(bh_proc("$d/exe"));
+    if (is_string($exe) && substr($exe, -10) === ' (deleted)') $exe = substr($exe, 0, -10);   // binary replaced by an update
+    $uid = preg_match('/^Uid:\s+(\d+)\s+(\d+)/m', (string)bh_read(bh_proc("$d/status"), 8192), $um) === 1 ? [(int)$um[1], (int)$um[2]] : [-1, -1];
+    $mnt = @readlink(bh_proc("$d/ns/mnt"));
+    $out[(int)$d] = [
+      'pid' => (int)$d, 'ppid' => (int)$f[1], 'comm' => substr($st, $l + 1, $r - $l - 1), 'start' => $f[19],
+      'rss' => (int)$f[21] * $page, 'cg' => $cg === '' ? '/' : $cg, 'argv' => $argv, 'exe' => $exe === false ? '' : $exe,
+      'uid' => $uid, 'mnt' => $mnt === false ? '' : $mnt,
+    ];
+  }
+  return $out;
+}
+
+function bh_key(array $p): string { return $p['pid'] . ':' . $p['start']; }
+
+/* the role a process has in the protected set, or null */
+/* uid 0 (real and effective), pid 1's mount namespace, the root cgroup or a Bulkhead group: a host system process, not
+ * a container's (a container's own /usr/sbin/nginx has the same path) and not a login session */
+function bh_host_root(array $p): bool {
+  static $init = null;
+  if ($init === null) $init = (string)@readlink(bh_proc('1/ns/mnt'));
+  if ($init === '' || ($p['mnt'] ?? '') !== $init || ($p['uid'] ?? [-1, -1]) !== [0, 0]) return false;
+  return $p['cg'] === '/' || strncmp($p['cg'], '/bulkhead-', 10) === 0;
+}
+
+/* the executable and the listed argv entries are exactly those of one identity; a third entry is the parent pid it
+ * must have (1: the daemon started by init, not a worker it forked) */
+function bh_ident_match(array $p, array $ids): bool {
+  foreach ($ids as $id) {
+    if ($p['exe'] !== $id[0]) continue;
+    if (isset($id[2]) && $p['ppid'] !== $id[2]) continue;
+    $ok = true;
+    foreach ($id[1] as $i => $v) if (($p['argv'][$i] ?? null) !== $v) $ok = false;
+    if ($ok) return true;
+  }
+  return false;
+}
+
+/* $procs (pid => proc) lets an nginx worker count: the same program, forked by the protected nginx master. It is the
+ * GUI's front door, long-lived and small (one on each server measured, about 25 MiB), so it joins the group with its
+ * master; Bulkhead's OOM killer still judges it with its pool (BH_POOL_IDENT). */
+function bh_protect_role(array $p, array $procs = []): ?string {
+  if (!bh_host_root($p)) return null;
+  if (bh_ident_match($p, BH_IDENT['sshd'])) return $p['ppid'] === 1 ? 'sshd' : null;   // the listener, not the sessions
+  foreach (['emhttpd', 'nginx', 'php-fpm', 'rsyslogd', 'unraid-api'] as $r) if (bh_ident_match($p, BH_IDENT[$r])) return $r;
+  $m = $procs[$p['ppid']] ?? null;
+  if ($m !== null && $p['exe'] === '/usr/sbin/nginx' && bh_protect_role($m) === 'nginx') return 'nginx';
+  return null;
+}
+
+/* Roles that live in the protected group. Not php-fpm: a process forked in a group is born there and the memory it
+ * takes stays charged to that group even after a move, so with the php-fpm master inside, a pile-up of up to 50 workers
+ * filled the group's protected memory (2.7 GiB charged on a test VM). Its master is still
+ * protected from the early OOM killer, and its workers are judged by it as one pool. nginx keeps its long-lived workers
+ * (see bh_protect_role). */
+function bh_group_role(string $role): bool { return $role !== 'php-fpm'; }
+
+/* The web GUI's PHP worker pool. The workers of the host php-fpm master against pm.max_children of its pool
+ * config: when all are busy the GUI stalls (nginx answers 504 to its auth requests), which is what Unraid logs as
+ * "server reached max_children setting". Read only; the syslog line itself is Lookout's (rule php-fpm-max-children). */
+function bh_php_fpm_pool(array $procs): ?array {
+  $master = null;
+  foreach ($procs as $p) if (bh_protect_role($p) === 'php-fpm') { $master = $p['pid']; break; }
+  if ($master === null) return null;
+  $n = 0; $rss = 0;
+  foreach ($procs as $p) if ($p['ppid'] === $master && $p['exe'] === '/usr/sbin/php-fpm' && bh_host_root($p)) { $n++; $rss += $p['rss']; }
+  $max = preg_match('/^\s*pm\.max_children\s*=\s*(\d+)\s*$/m', (string)bh_read(bh_p('/etc/php-fpm.d/www.conf'), 262144), $m) ? (int)$m[1] : 0;
+  return ['workers' => $n, 'max' => $max, 'rss' => $rss];
+}
+
+/* ---------- cgroups ---------- */
+function bh_cg_stats(string $rel): array {
+  $d = bh_cg($rel);
+  if (!is_dir($d)) return ['exists' => false];
+  $num = function ($f) use ($d) { $v = bh_read("$d/$f", 64); if ($v === null) return null; $v = trim($v); return $v === 'max' ? 'max' : (ctype_digit($v) ? (int)$v : null); };
+  $ev = [];
+  foreach (explode("\n", (string)bh_read("$d/memory.events", 1024)) as $l) if (preg_match('/^(\w+) (\d+)$/', $l, $m) === 1) $ev[$m[1]] = (int)$m[2];
+  return ['exists' => true, 'current' => $num('memory.current'), 'max' => $num('memory.max'), 'peak' => $num('memory.peak'),
+          'min' => $num('memory.min'), 'low' => $num('memory.low'), 'swap_max' => $num('memory.swap.max'), 'events' => $ev];
+}
+
+/* Docker's containers by cgroup: id, name (from Docker's own config.v2.json), the limit set in the container's own config */
+function bh_containers(): array {
+  $out = [];
+  foreach (@scandir(bh_cg('docker')) ?: [] as $id) {
+    if (preg_match('/^[0-9a-f]{64}$/', $id) !== 1 || !is_dir(bh_cg("docker/$id"))) continue;
+    $cfg = bh_read_json(bh_p("/var/lib/docker/containers/$id/config.v2.json"), 4000000) ?? [];
+    $host = bh_read_json(bh_p("/var/lib/docker/containers/$id/hostconfig.json"), 1000000) ?? [];
+    $name = ltrim((string)($cfg['Name'] ?? ''), '/');
+    if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/', $name) !== 1) $name = substr($id, 0, 12);
+    $out[$id] = ['id' => $id, 'name' => $name, 'own_limit' => (int)($host['Memory'] ?? 0), 'stats' => bh_cg_stats("docker/$id")];
+  }
+  uasort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
+  return $out;
+}
+
+/* cpus a moved process may use: online minus the cores isolated for VMs (isolcpus); '' when nothing is isolated */
+function bh_housekeeping_cpus(): string {
+  $iso = trim((string)bh_read(bh_p('/sys/devices/system/cpu/isolated'), 4096));
+  if ($iso === '') return '';
+  $online = bh_cpulist(trim((string)bh_read(bh_p('/sys/devices/system/cpu/online'), 4096)));
+  $keep = array_values(array_diff($online, bh_cpulist($iso)));
+  return $keep ? implode(',', $keep) : '';
+}
+
+function bh_cpulist(string $s): array {
+  $o = [];
+  foreach (explode(',', $s) as $part) {
+    if (preg_match('/^(\d+)(?:-(\d+))?$/', trim($part), $m) !== 1) continue;
+    for ($i = (int)$m[1]; $i <= (int)($m[2] ?? $m[1]) && $i < 4096; $i++) $o[] = $i;
+  }
+  return $o;
+}
+
+/* ---------- plugins ---------- */
+/* Installed plugins (Unraid's /var/log/plugins), minus Unraid's own and Bulkhead, with the files their packages installed. */
+function bh_plugin_map(): array {
+  $map = [];
+  foreach (glob(bh_p('/var/log/plugins/*.plg')) ?: [] as $plg) {
+    $name = basename($plg, '.plg');
+    if ($name === 'unRAIDServer' || $name === BH_PLUGIN || strncmp($name, 'dynamix', 7) === 0) continue;
+    if (preg_match('/^[A-Za-z0-9._-]{1,128}$/', $name) !== 1) continue;
+    $files = [];
+    foreach (array_merge(glob(bh_p("/boot/config/plugins/$name/*.txz")) ?: [], glob(bh_p("/boot/config/plugins/$name/*.tgz")) ?: []) as $pkg) {
+      $list = bh_read(bh_p('/var/log/packages/' . preg_replace('/\.t[gx]z$/', '', basename($pkg))), 4000000);
+      if ($list === null) continue;
+      $pos = strpos($list, "FILE LIST:\n");
+      if ($pos === false) continue;
+      foreach (explode("\n", substr($list, $pos + 11)) as $f) {
+        if ($f === '' || substr($f, -1) === '/' || strpos($f, 'install/') === 0) continue;
+        if (preg_match('#^(usr/(local/)?s?bin|s?bin|usr/libexec|opt)/#', $f) === 1) $files['/' . $f] = true;
+      }
+    }
+    $map[$name] = ['files' => $files, 'emhttp' => '/usr/local/emhttp/plugins/' . $name . '/'];
+  }
+  return $map;
+}
+
+/* the map is rebuilt when the plugin list changes, else every 10 minutes: it lists package files on the flash drive */
+function bh_plugin_map_cached(): array {
+  static $map = null, $sig = null, $at = 0;
+  $names = glob(bh_p('/var/log/plugins/*.plg')) ?: [];
+  $s = md5(implode(';', $names));
+  if ($map === null || $s !== $sig || time() - $at > 600) { $map = bh_plugin_map(); $sig = $s; $at = time(); }
+  return $map;
+}
+
+function bh_patterns(string $cfg): array {
+  $o = [];
+  foreach ($cfg === '' ? [] : explode(';', $cfg) as $item) {
+    [$n, $re] = explode('=', $item, 2);
+    $o[$n] = '~' . str_replace('~', '\~', $re) . '~';
+  }
+  return $o;
+}
+
+/* The plugin a host process belongs to, or null. Only processes in the root cgroup (or already in Bulkhead's plugin
+ * group) count: anything in Docker, an SSH session or another group stays where it is. */
+/* a host process that is the mover or has the mover as an ancestor (64 levels at most); the ancestor must itself be a
+ * host process matching an identity exactly */
+function bh_never_tree(array $p, array $procs): bool {
+  if (!bh_host_root($p)) return false;
+  for ($d = 0; $d < 64; $d++) {
+    if (bh_host_root($p) && bh_ident_match($p, BH_MOVER_IDENT)) return true;
+    if ($p['ppid'] <= 1 || !isset($procs[$p['ppid']]) || $p['ppid'] === $p['pid']) return false;
+    $p = $procs[$p['ppid']];
+  }
+  return false;
+}
+
+function bh_plugin_of(array $p, array $map, array $patterns, array $procs = []): ?string {
+  if ($p['cg'] !== '/' && strpos($p['cg'], '/' . BH_PLUGIN_GROUP . '/') !== 0) return null;
+  if (in_array($p['comm'], BH_NEVER, true) || bh_protect_role($p, $procs) !== null || $p['pid'] === 1) return null;
+  if (bh_never_tree($p, $procs)) return null;
+  $argv = array_slice($p['argv'], 0, 3);
+  $base = $p['exe'] !== '' ? basename($p['exe']) : basename($argv[0] ?? '');
+  $interp = in_array(preg_replace('/[\d.]+$/', '', $base), BH_INTERPRETERS, true);
+  foreach ($map as $name => $m) foreach ($argv as $a) if (strpos($a, $m['emhttp']) === 0) return $name;
+  foreach ($map as $name => $m) {
+    if ($interp) { foreach (array_slice($argv, 1) as $a) if (isset($m['files'][$a])) return $name; }
+    elseif (isset($m['files'][$p['exe']]) || isset($m['files'][$argv[0] ?? ''])) return $name;
+  }
+  foreach ($patterns as $name => $re) {
+    if (@preg_match($re, $p['comm']) === 1 || @preg_match($re, implode(' ', $argv)) === 1) return $name;
+  }
+  return null;
+}
+
+/* ---------- the journal of changed values ---------- */
+function bh_journal(): array { return bh_read_json(bh_state('originals.json')) ?? ['files' => [], 'adj' => [], 'moved' => []]; }
+function bh_journal_save(array $j): bool { return bh_write_json(bh_state('originals.json'), $j); }
+
+/* Write a cgroup file; the first time, the value it replaced is kept. */
+function bh_set_file(array &$j, string $rel, string $value): array {
+  /* the kernel keeps memory.min/low/max in whole pages: a value that is not a page multiple reads back lower, so every
+     scan would see a change and restore would not recognise its own value (VM, 2026-12-13: 411341619 read back as 411340800) */
+  if (ctype_digit($value) && preg_match('~(^|/)memory\.(min|low|high|max)$~', $rel) === 1) $value = (string)(intdiv((int)$value, 4096) * 4096);
+  $f = bh_cg($rel);
+  $cur = bh_read($f, 64);
+  if ($cur === null) return [false, "missing $rel"];
+  $cur = trim($cur);
+  /* an earlier write that landed but was never confirmed in the journal: the kernel value is ours, record it as set
+     before a new pending value replaces the only record that recognises it */
+  if (isset($j['files'][$rel]['pending']) && $cur === $j['files'][$rel]['pending']) { $j['files'][$rel]['set'] = $cur; unset($j['files'][$rel]['pending']); }
+  if ($cur === $value) { if (isset($j['files'][$rel])) { $j['files'][$rel]['set'] = $value; unset($j['files'][$rel]['pending']); } return [true, 'unchanged']; }
+  /* the value it replaces is on record BEFORE the kernel value changes: a journal that cannot be written means no change */
+  /* 'pending' is the value about to be written: if the daemon ends between the write and the next save, restore still
+     recognises the kernel value as its own */
+  $prev = $j['files'][$rel] ?? null;
+  $j['files'][$rel] = ($prev ?? ['orig' => $cur, 'set' => $cur, 'at' => date('c')]) + ['pending' => $value];
+  $j['files'][$rel]['pending'] = $value;
+  if (!bh_journal_save($j)) {
+    if ($prev === null) unset($j['files'][$rel]); else $j['files'][$rel] = $prev;
+    bh_syslog("not set $rel: cannot write originals.json"); return [false, 'cannot write originals.json'];
+  }
+  [$ok, $e] = bh_write_sys($f, $value);
+  if ($ok) { $j['files'][$rel]['set'] = $value; bh_syslog("set $rel = $value (was $cur)"); }
+  else bh_syslog("could not set $rel = $value: $e");
+  unset($j['files'][$rel]['pending']);
+  if (!$ok && $prev === null) unset($j['files'][$rel]);   // nothing changed: no record
+  bh_journal_save($j);
+  return [$ok, $ok ? "was $cur" : $e];
+}
+
+function bh_mkgroup(array &$j, string $rel): bool {
+  $d = bh_cg($rel);
+  if (isset($j['groups'][$rel]) && is_dir($d)) return true;
+  /* a group of this name that Bulkhead did not create belongs to someone else: never used, never emptied or removed */
+  if (is_dir($d)) { bh_syslog("cgroup $rel exists but was not created by Bulkhead; left alone"); return false; }
+  $j['groups'][$rel] = date('c');
+  if (!bh_journal_save($j)) { unset($j['groups'][$rel]); bh_syslog("not creating cgroup $rel: cannot write originals.json"); return false; }
+  if (!@mkdir($d, 0755)) { unset($j['groups'][$rel]); bh_syslog("could not create cgroup $rel"); return false; }
+  bh_syslog("created cgroup $rel");
+  return true;
+}
+
+/* move one process (checked again by start time) into a group of ours */
+function bh_move(array &$j, array $p, string $rel): array {
+  $k = bh_key($p);
+  $prev = $j['moved'][$k] ?? null;
+  $j['moved'][$k] = ['from' => $prev['from'] ?? $p['cg'], 'to' => "/$rel", 'comm' => $p['comm']];
+  if (!bh_journal_save($j)) { if ($prev === null) unset($j['moved'][$k]); else $j['moved'][$k] = $prev; return [false, 'cannot write originals.json']; }
+  [$ok, $e] = bh_write_sys(bh_cg("$rel/cgroup.procs"), (string)$p['pid']);
+  if (!$ok) { if ($prev === null) unset($j['moved'][$k]); else $j['moved'][$k] = $prev; return [false, $e]; }
+  return [true, ''];
+}
+
+/* ---------- apply: one plan for observe and enforce ---------- */
+function bh_docker_target(array $cfg, int $total): ?int {
+  if (preg_match('/^(\d+)%$/', $cfg['DOCKER_CAP'], $m) === 1) return (int)(floor($total * (int)$m[1] / 100 / 4096) * 4096);
+  return bh_parse_size($cfg['DOCKER_CAP']);
+}
+
+/* The plan of every feature: what is (or in observe: would be) set, and why something is held back. Writes only in
+ * enforce mode; in observe and off it puts back what an earlier enforce set. */
+function bh_apply(array $cfg, array $caps, ?array $procs = null): array {
+  $mem = bh_meminfo();
+  $total = (int)($mem['MemTotal'] ?? 0);
+  $procs = $procs ?? bh_procs();
+  $j = bh_journal();
+  $j += ['files' => [], 'adj' => [], 'moved' => [], 'groups' => []];
+  $plan = ['time' => time(), 'docker' => [], 'containers' => [], 'protect' => [], 'plugins' => [], 'errors' => []];
+  $v2 = is_file(bh_cg('cgroup.controllers'));
+  $plan['cgroup_v2'] = $v2;
+  if (!$v2) { $plan['errors'][] = 'No cgroup v2 at /sys/fs/cgroup: Bulkhead needs Unraid 7 (cgroup v2). Nothing is applied.'; return $plan; }
+
+  /* Docker group */
+  $mode = $cfg['DOCKER_CAP_MODE'];
+  $st = bh_cg_stats('docker');
+  $target = bh_docker_target($cfg, $total);
+  $d = ['mode' => $mode, 'target' => $target, 'setting' => $cfg['DOCKER_CAP'], 'stats' => $st, 'state' => '', 'why' => ''];
+  if (!$st['exists']) { $d['state'] = 'no-docker'; $d['why'] = 'Docker is not running (no /sys/fs/cgroup/docker).'; }
+  elseif ($mode === 'enforce') {
+    if ($target !== null && is_int($st['current']) && $target < $st['current']) {
+      $d['state'] = 'held'; $d['why'] = 'Not applied: Docker uses ' . bh_fmt($st['current']) . ', more than the cap ' . bh_fmt($target) . '. Writing it would make the kernel kill containers at once.';
+    } else {
+      [$ok, $e] = bh_set_file($j, 'docker/memory.max', (string)$target);
+      $d['state'] = $ok ? 'applied' : 'error'; $d['why'] = $ok ? '' : $e;
+    }
+  } else {
+    $d['state'] = $mode;
+    if ($target !== null && is_int($st['current']) && $target < $st['current']) $d['why'] = 'Docker uses ' . bh_fmt($st['current']) . ' now, more than this cap: enforce would hold it back until usage falls.';
+  }
+  $plan['docker'] = $d;
+
+  /* Containers */
+  $mode = $cfg['CONTAINER_CAP_MODE'];
+  $def = $cfg['CONTAINER_DEFAULT_CAP'] === '' ? null : bh_parse_size($cfg['CONTAINER_DEFAULT_CAP']);
+  $names = bh_read_json(bh_state('names.json')) ?? [];
+  foreach (bh_containers() as $id => $c) {
+    $names[$id] = $c['name'];
+    $want = isset($caps['containers'][$c['name']]) ? bh_parse_size($caps['containers'][$c['name']]) : $def;
+    $row = ['id' => $id, 'name' => $c['name'], 'own_limit' => $c['own_limit'], 'stats' => $c['stats'], 'target' => $want,
+            'source' => isset($caps['containers'][$c['name']]) ? 'Caps tab' : ($def !== null ? 'default' : ''), 'state' => '', 'why' => ''];
+    $rel = "docker/$id/memory.max";
+    /* no cap wanted any more (cleared on the Caps tab, no default, or its own template limit now): put back what we set */
+    if (($c['own_limit'] > 0 || $want === null) && isset($j['files'][$rel])) bh_restore_files($j, ['#^' . preg_quote($rel, '#') . '$#']);
+    if ($c['own_limit'] > 0) { $row['state'] = 'own-limit'; $row['why'] = 'Has its own limit (' . bh_fmt($c['own_limit']) . '), set in its template; Bulkhead leaves it.'; }
+    elseif ($want === null) $row['state'] = 'none';
+    elseif ($mode === 'enforce') {
+      $cur = $c['stats']['current'] ?? null;
+      if (is_int($cur) && $want < $cur) { $row['state'] = 'held'; $row['why'] = 'Not applied: uses ' . bh_fmt($cur) . ', more than ' . bh_fmt($want) . '.'; }
+      else { [$ok, $e] = bh_set_file($j, $rel, (string)$want); $row['state'] = $ok ? 'applied' : 'error'; $row['why'] = $ok ? '' : $e; }
+    } else $row['state'] = $mode;
+    $plan['containers'][] = $row;
+  }
+  bh_write_json(bh_state('names.json'), array_slice($names, -500, null, true));
+
+  /* Protected group */
+  $mode = $cfg['PROTECT_MODE'];
+  $reserve = (int)bh_parse_size($cfg['PROTECT_RESERVE']);
+  $limit = (int)floor($total * 0.10);
+  $pr = ['mode' => $mode, 'reserve' => $reserve, 'procs' => [], 'rss' => 0, 'state' => $mode, 'why' => '', 'stats' => bh_cg_stats(BH_PROTECT_GROUP)];
+  if ($total > 0 && $reserve > $limit) { $pr['why'] = 'Reserve ' . bh_fmt($reserve) . ' is more than 10% of RAM; ' . bh_fmt($limit) . ' is used (the kernel warns that too much protected memory leads to constant OOMs).'; $reserve = $limit; $pr['reserve'] = $reserve; }
+  $hk = bh_housekeeping_cpus();
+  $own = $mode === 'enforce' && bh_mkgroup($j, BH_PROTECT_GROUP);   // false also for a group of that name made by someone else
+  if ($own) {
+    if ($hk !== '') bh_set_file($j, BH_PROTECT_GROUP . '/cpuset.cpus', $hk);
+    bh_set_file($j, BH_PROTECT_GROUP . '/memory.min', (string)$reserve);
+    bh_set_file($j, BH_PROTECT_GROUP . '/memory.low', (string)$reserve);
+  }
+  /* oom_score_adj is no longer set (13h): a value set on emhttpd or nginx is inherited by everything they start (at
+   * array start: dockerd, containerd, libvirtd, plugin event scripts and daemons), which then no OOM killer could take
+   * and no removal would put back. What 13g set is put back here, also in enforce. */
+  if ($j['adj']) bh_restore_adj($j);
+  foreach ($procs as $p) {
+    $role = bh_protect_role($p, $procs);
+    $inGroup = $p['cg'] === '/' . BH_PROTECT_GROUP;
+    if ($role === null || !bh_group_role($role)) {
+      /* Everything else born in the group goes back to / at the next scan: children of emhttpd (docker, libvirt,
+       * plugin scripts), php-fpm workers. Only a session forked by the protected sshd gets a minute, so that elogind
+       * moves it into its own group first. */
+      $session = ($procs[$p['ppid']] ?? null) !== null && bh_protect_role($procs[$p['ppid']]) === 'sshd';
+      if ($own && $inGroup && (!$session || bh_age($p) > 60)) {
+        if (bh_write_sys(bh_cg('cgroup.procs'), (string)$p['pid'])[0]) bh_syslog("moved {$p['comm']} (pid {$p['pid']}) back to / (not part of the protected set)");
+      }
+      if ($role === null) continue;
+    }
+    $adj = trim((string)bh_read(bh_proc($p['pid'] . '/oom_score_adj'), 32));
+    $row = ['pid' => $p['pid'], 'comm' => $p['comm'], 'role' => $role, 'rss' => $p['rss'], 'cg' => $p['cg'], 'adj' => $adj, 'adj_target' => $adj, 'state' => ''];
+    if (!bh_group_role($role)) $row['state'] = 'killer-only';
+    elseif ($p['cg'] !== '/' && !$inGroup) $row['state'] = 'other-group';
+    elseif ($mode === 'enforce' && !$own) $row['state'] = 'error';
+    elseif ($own) $row['state'] = ($inGroup || bh_move($j, $p, BH_PROTECT_GROUP)[0]) ? 'protected' : 'error';
+    else $row['state'] = $mode;
+    if (bh_group_role($role)) $pr['rss'] += $p['rss'];   // the reserve covers the group's members
+    $pr['procs'][] = $row;
+  }
+  if ($mode === 'enforce' && !$own) { $pr['state'] = 'error'; $pr['why'] = trim($pr['why'] . ' Not applied: the group ' . BH_PROTECT_GROUP . ' could not be created, or exists and was not made by Bulkhead (Bulkhead log).'); }
+  $pr['housekeeping_cpus'] = $hk;
+  $pr['php_fpm'] = bh_php_fpm_pool($procs);
+  $plan['protect'] = $pr;
+
+  /* Plugin groups */
+  $mode = $cfg['PLUGIN_CAP_MODE'];
+  $map = bh_plugin_map_cached();
+  $patterns = bh_patterns($cfg['PLUGIN_PATTERNS']);
+  $def = (int)bh_parse_size($cfg['PLUGIN_DEFAULT_CAP']);
+  $by = [];
+  foreach ($procs as $p) {
+    $n = bh_plugin_of($p, $map, $patterns, $procs);
+    if ($n !== null) $by[$n][] = $p;
+  }
+  $pown = $mode === 'enforce' && $by && bh_mkgroup($j, BH_PLUGIN_GROUP);
+  if ($pown) {
+    if ($hk !== '') bh_set_file($j, BH_PLUGIN_GROUP . '/cpuset.cpus', $hk);
+    $sc = (string)bh_read(bh_cg(BH_PLUGIN_GROUP . '/cgroup.subtree_control'), 256);
+    if (strpos($sc, 'memory') === false) bh_write_sys(bh_cg(BH_PLUGIN_GROUP . '/cgroup.subtree_control'), '+memory');
+  }
+  ksort($by);
+  foreach ($by as $name => $list) {
+    $rss = array_sum(array_column($list, 'rss'));
+    $want = isset($caps['plugins'][$name]) ? (int)bh_parse_size($caps['plugins'][$name]) : $def;
+    $rel = BH_PLUGIN_GROUP . '/' . $name;
+    $row = ['name' => $name, 'procs' => count($list), 'comms' => array_values(array_unique(array_column($list, 'comm'))), 'rss' => $rss,
+            'target' => $want, 'source' => isset($caps['plugins'][$name]) ? 'Caps tab' : 'default', 'state' => $mode, 'why' => '', 'stats' => bh_cg_stats($rel)];
+    if ($mode === 'enforce') {
+      if ($want < $rss) { $row['state'] = 'held'; $row['why'] = 'Not applied: its processes use ' . bh_fmt($rss) . ' (RSS), more than ' . bh_fmt($want) . '.'; }
+      elseif (!$pown) { $row['state'] = 'error'; $row['why'] = 'The group ' . BH_PLUGIN_GROUP . ' could not be created, or exists and was not made by Bulkhead (Bulkhead log).'; }
+      elseif (bh_mkgroup($j, $rel)) {
+        [$ok, $e] = bh_set_file($j, "$rel/memory.max", (string)$want);
+        foreach ($list as $p) if ($p['cg'] !== "/$rel") $ok = bh_move($j, $p, $rel)[0] && $ok;
+        $row['state'] = $ok ? 'applied' : 'error'; $row['why'] = $ok ? '' : $e;
+        $row['stats'] = bh_cg_stats($rel);
+      }
+    }
+    $plan['plugins'][] = $row;
+  }
+
+  /* put back what an earlier enforce set, for every feature that is no longer enforced */
+  $undo = [];
+  if ($cfg['DOCKER_CAP_MODE'] !== 'enforce') $undo[] = '#^docker/memory\.max$#';
+  if ($cfg['CONTAINER_CAP_MODE'] !== 'enforce') $undo[] = '#^docker/[0-9a-f]{64}/memory\.max$#';
+  if ($undo) bh_restore_files($j, $undo);
+  if ($cfg['PROTECT_MODE'] !== 'enforce') bh_restore_group($j, BH_PROTECT_GROUP, true);
+  if ($cfg['PLUGIN_CAP_MODE'] !== 'enforce') bh_restore_group($j, BH_PLUGIN_GROUP, false);
+  else bh_prune_plugin_groups($j, array_keys($by));
+  bh_journal_save($j);
+  bh_write_json(bh_state('plan.json'), $plan);
+  return $plan;
+}
+
+function bh_age(array $p): float {
+  $hz = 100;   // USER_HZ on x86-64 Linux; /proc/<pid>/stat field 22 counts in it
+  $up = (float)explode(' ', (string)bh_read(bh_proc('uptime'), 64))[0];   // read per call: a daemon runs for weeks
+  return $up - ((int)$p['start'] / $hz);
+}
+
+/* ---------- restore ---------- */
+function bh_restore_files(array &$j, array $patterns): array {
+  $done = [];
+  foreach ($j['files'] as $rel => $e) {
+    $hit = false;
+    foreach ($patterns as $re) if (preg_match($re, $rel) === 1) $hit = true;
+    if (!$hit) continue;
+    $f = bh_cg($rel);
+    $cur = bh_read($f, 64);
+    if ($cur === null) { unset($j['files'][$rel]); continue; }   // the group is gone (container recreated, Docker stopped)
+    $cur = trim($cur);
+    if ($cur !== $e['set'] && $cur !== ($e['pending'] ?? null)) { $done[] = "$rel left at $cur (changed by someone else after Bulkhead set {$e['set']})"; unset($j['files'][$rel]); continue; }
+    [$ok, $err] = bh_write_sys($f, $e['orig']);
+    if ($ok) { bh_syslog("restored $rel = {$e['orig']}"); unset($j['files'][$rel]); $done[] = "$rel = {$e['orig']}"; }
+    else $done[] = "could not restore $rel: $err";
+  }
+  return $done;
+}
+
+/* Put back the oom_score_adj values Bulkhead set (13g and older set -1000 on emhttpd and nginx); a process gone, or one
+ * whose value someone else changed since, is dropped from the record; a failed write stays on record for the next try */
+function bh_restore_adj(array &$j): array {
+  $done = [];
+  foreach ($j['adj'] as $k => $e) {
+    [$pid, $start] = explode(':', $k, 2);
+    $st = bh_read(bh_proc("$pid/stat"), 4096);
+    $f = $st !== null && ($r = strrpos($st, ')')) !== false ? explode(' ', substr($st, $r + 2)) : [];
+    if (($f[19] ?? null) === $start && trim((string)bh_read(bh_proc("$pid/oom_score_adj"), 32)) === (string)$e['set']) {
+      if (bh_write_sys(bh_proc("$pid/oom_score_adj"), (string)$e['orig'])[0]) { $done[] = "oom_score_adj of {$e['comm']} (pid $pid) = {$e['orig']}"; bh_syslog("restored oom_score_adj of {$e['comm']} (pid $pid) = {$e['orig']}"); }
+      else { $done[] = "could not restore oom_score_adj of {$e['comm']} (pid $pid); kept on record for the next try"; continue; }
+    }
+    unset($j['adj'][$k]);   // put back, or the process is gone, or someone else changed the value since
+  }
+  return $done;
+}
+
+/* Move every process out of one of our groups back where it came from (the root cgroup), put back oom_score_adj
+ * values, then remove the groups. */
+function bh_restore_group(array &$j, string $top, bool $adj): array {
+  $done = [];
+  /* oom_score_adj first and whatever happens to the group: a failed write stays on record for the next try */
+  if ($adj) $done = bh_restore_adj($j);
+  foreach ($j['moved'] as $k => $e) if (strpos($e['to'], "/$top") === 0) unset($j['moved'][$k]);
+  /* only groups Bulkhead created, each checked on its own: a child someone else made inside ours is left alone */
+  $dirs = [];
+  if (isset($j['groups'][$top]) && is_dir(bh_cg($top))) {
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(bh_cg($top), FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($it as $f) if ($f->isDir() && isset($j['groups'][substr($f->getPathname(), strlen(bh_cg()) + 1)])) $dirs[] = $f->getPathname();
+    $dirs[] = bh_cg($top);
+  }
+  foreach ($dirs as $dir) {
+    foreach (array_filter(explode("\n", (string)bh_read("$dir/cgroup.procs", 1048576))) as $pid) {
+      if (bh_write_sys(bh_cg('cgroup.procs'), $pid)[0]) $done[] = "pid $pid back to /";
+      else $done[] = "could not move pid $pid back to /";
+    }
+  }
+  /* values are put back before removal: a group a foreign child keeps alive must not stay capped without a record */
+  foreach ($dirs as $dir) {
+    $done = array_merge($done, bh_restore_files($j, ['~^' . preg_quote(substr($dir, strlen(bh_cg()) + 1), '~') . '/[^/]+$~']));
+  }
+  foreach ($dirs as $dir) {
+    $rel = substr($dir, strlen(bh_cg()) + 1);
+    if (@rmdir($dir)) { unset($j['groups'][$rel]); $done[] = "removed cgroup $rel"; bh_syslog("removed cgroup $rel"); }
+    elseif (is_dir($dir)) $done[] = "could not remove $rel (not empty)";
+    else unset($j['groups'][$rel]);
+  }
+  return $done;
+}
+
+/* plugin groups of plugins that have no process left (removed plugin, stopped daemon) are removed once empty */
+function bh_prune_plugin_groups(array &$j, array $active): void {
+  foreach (@scandir(bh_cg(BH_PLUGIN_GROUP)) ?: [] as $n) {
+    $d = bh_cg(BH_PLUGIN_GROUP . "/$n");
+    if ($n[0] === '.' || !is_dir($d) || in_array($n, $active, true) || !isset($j['groups'][BH_PLUGIN_GROUP . "/$n"])) continue;   // only groups Bulkhead made
+    if (trim((string)bh_read("$d/cgroup.procs", 65536)) === '' && @rmdir($d)) {
+      unset($j['groups'][BH_PLUGIN_GROUP . "/$n"]);
+      foreach ($j['files'] as $rel => $e) if (strpos($rel, BH_PLUGIN_GROUP . "/$n/") === 0) unset($j['files'][$rel]);
+      bh_syslog('removed cgroup ' . BH_PLUGIN_GROUP . "/$n (no process left)");
+    }
+  }
+}
+
+/* Everything Bulkhead changed, put back. Used by stop and by the plugin's removal. */
+function bh_restore_all(): array {
+  $j = bh_journal();
+  $j += ['files' => [], 'adj' => [], 'moved' => [], 'groups' => []];
+  $done = bh_restore_files($j, ['#^docker/#']);
+  $done = array_merge($done, bh_restore_group($j, BH_PROTECT_GROUP, true), bh_restore_group($j, BH_PLUGIN_GROUP, false));
+  $done = array_merge($done, bh_restore_files($j, ['#.#']));
+  bh_journal_save($j);
+  return $done;
+}
+
+/* ---------- oomd ---------- */
+function bh_oomd_args(array $cfg): array {
+  /* built-in protection is by exact host identity (BH_NEVER_EXE, BH_IDENT, BH_MOVER_IDENT); --protect carries only the
+     names the user listed, which match any process of that name (the setting says so) */
+  $spec = fn(array $id) => implode('|', array_merge([$id[0]], array_map(fn($k, $v) => "$k=$v", array_keys($id[1]), $id[1]), isset($id[2]) ? ['ppid=' . $id[2]] : []));
+  $idents = array_map(fn($e) => [$e, []], BH_NEVER_EXE);
+  foreach (BH_IDENT as $ids) foreach ($ids as $id) $idents[] = $id;
+  $protect = $cfg['OOM_PROTECT_EXTRA'] !== '' ? explode(',', $cfg['OOM_PROTECT_EXTRA']) : [];
+  $a = [bh_p('/usr/local/sbin/bulkhead-oomd'), '--mode', $cfg['OOM_MODE'], '--min-pct', $cfg['OOM_MIN_PCT'], '--min-mb', $cfg['OOM_MIN_MB'],
+        '--sustain', $cfg['OOM_SUSTAIN'], '--min-victim-mb', $cfg['OOM_MIN_VICTIM_MB'], '--state-dir', bh_state(),
+        '--protect-ident', implode(';', array_unique(array_map($spec, $idents))), '--protect-tree', implode(';', array_map($spec, BH_MOVER_IDENT)),
+        '--pool-ident', implode(';', array_map($spec, BH_POOL_IDENT))];
+  if ($protect) array_push($a, '--protect', implode(',', array_unique($protect)));
+  if ($cfg['PROTECT_VMS'] === 'yes') array_push($a, '--protect-cgroup', '/machine');
+  return $a;
+}
+
+function bh_oomd_status(): array {
+  $o = [];
+  foreach (explode("\n", (string)bh_read(bh_state('oomd.status'), 8192)) as $l) if (preg_match('/^(\w+)=(.*)$/', $l, $m) === 1) $o[$m[1]] = $m[2];
+  return $o;
+}
+
+/* ---------- sampling (RAM) ---------- */
+function bh_append(string $file, string $header, array $rows): void {
+  $f = bh_state($file);
+  $new = !is_file($f);
+  $h = @fopen($f, 'a');
+  if ($h === false) { bh_log("cannot write $f"); return; }
+  if ($new) fwrite($h, $header . "\n");
+  foreach ($rows as $r) fwrite($h, implode(',', array_map(fn($v) => str_replace([',', "\n", '"'], '_', (string)$v), $r)) . "\n");
+  fclose($h);
+}
+
+function bh_sample(array $cfg, array $plan, ?array $procs = null): void {
+  $t = time();
+  $m = bh_meminfo();
+  $psi = bh_psi();
+  $os = bh_oomd_status();
+  bh_append('timeline.csv', 'time,MemTotal,MemAvailable,available,Shmem,Cached,SwapTotal,SwapFree,ARC,psi_some10,psi_full10,oomd_mode',
+    [[$t, $m['MemTotal'] ?? 0, $m['MemAvailable'] ?? 0, $m['available'], $m['Shmem'] ?? 0, $m['Cached'] ?? 0, $m['SwapTotal'] ?? 0, $m['SwapFree'] ?? 0,
+      $m['ARC'], $psi['some'][0] ?? 'NA', $psi['full'][0] ?? 'NA', $os['mode'] ?? ($cfg['OOM_MODE'] === 'off' ? 'off' : 'down')]]);
+  $rows = [];
+  $peaks = bh_read_json(bh_state('peaks.json')) ?? [];
+  $add = function (string $kind, string $name, $cur, $max, $peak, array $ev, string $basis) use (&$rows, &$peaks, $t, $cfg) {
+    $rows[] = [$t, $kind, $name, $cur ?? '', $max ?? '', $peak ?? '', $ev['oom'] ?? '', $ev['oom_kill'] ?? '', $ev['high'] ?? '', $ev['max'] ?? '', $basis];
+    if (!is_int($cur)) return;
+    $k = "$kind:$name";
+    $e = $peaks[$k] ?? ['peak' => 0, 'peak_at' => 0, 'first' => $t, 'samples' => 0, 'daily' => []];
+    if ($cur > $e['peak']) { $e['peak'] = $cur; $e['peak_at'] = $t; }
+    $e['samples']++; $e['last'] = $t; $e['interval'] = (int)$cfg['SAMPLE_INTERVAL'];
+    $day = date('Y-m-d', $t);
+    $e['daily'][$day] = max($e['daily'][$day] ?? 0, $cur);
+    if (count($e['daily']) > 14) $e['daily'] = array_slice($e['daily'], -14, null, true);
+    $peaks[$k] = $e;
+  };
+  $d = bh_cg_stats('docker');
+  if ($d['exists']) $add('docker', 'docker', $d['current'], $d['max'], $d['peak'], $d['events'], 'cgroup');
+  foreach ($plan['containers'] ?? [] as $c) {
+    $s = bh_cg_stats('docker/' . $c['id']);
+    if ($s['exists']) $add('container', $c['name'], $s['current'], $s['max'], $s['peak'], $s['events'], 'cgroup');
+  }
+  foreach ($plan['plugins'] ?? [] as $p) {
+    $s = bh_cg_stats(BH_PLUGIN_GROUP . '/' . $p['name']);
+    if ($s['exists'] && is_int($s['current'])) $add('plugin', $p['name'], max($s['current'], $p['rss']), $s['max'], $s['peak'], $s['events'], 'cgroup+rss');
+    else $add('plugin', $p['name'], $p['rss'], null, null, [], 'rss');
+  }
+  $pr = $plan['protect'] ?? [];
+  $s = bh_cg_stats(BH_PROTECT_GROUP);
+  $add('protected', 'protected', $s['exists'] && is_int($s['current'] ?? null) ? $s['current'] : (int)($pr['rss'] ?? 0), $s['max'] ?? null, $s['peak'] ?? null, $s['events'] ?? [], $s['exists'] ? 'cgroup' : 'rss');
+  bh_append('groups.csv', 'time,kind,name,current,max,peak,oom,oom_kill,high,max_events,basis', $rows);
+  bh_write_json(bh_state('peaks.json'), $peaks);
+  /* the 10 largest processes, labelled by where they live; never their arguments */
+  $procs = $procs ?? bh_procs();
+  usort($procs, fn($a, $b) => $b['rss'] <=> $a['rss']);
+  $names = bh_read_json(bh_state('names.json')) ?? [];
+  $top = [];
+  foreach (array_slice($procs, 0, 10) as $p) $top[] = [$t, $p['pid'], $p['comm'], $p['rss'], bh_label($p['cg'], $names)];
+  bh_append('procs.csv', 'time,pid,comm,rss,where', $top);
+}
+
+function bh_label(string $cg, array $names): string {
+  if (preg_match('#^/docker/([0-9a-f]{64})#', $cg, $m) === 1) return 'container ' . ($names[$m[1]] ?? substr($m[1], 0, 12));
+  if (strpos($cg, '/' . BH_PLUGIN_GROUP . '/') === 0) return 'plugin ' . substr($cg, strlen(BH_PLUGIN_GROUP) + 2);
+  if ($cg === '/' . BH_PROTECT_GROUP) return 'protected';
+  if (strpos($cg, '/machine') === 0) return 'VM';
+  if ($cg === '/') return 'host';
+  if (preg_match('#^/\d+$#', $cg) === 1) return 'session';
+  return 'other';
+}
+
+/* read a CSV of ours into rows keyed by its header; only rows newer than $since */
+function bh_csv(string $file, int $since = 0, int $maxBytes = 50000000): array {
+  $f = bh_state($file);
+  $h = @fopen($f, 'r');
+  if ($h === false) return [];
+  $head = fgetcsv($h, 0, ',', '"', '');
+  if (!$head) { fclose($h); return []; }
+  $size = (int)@filesize($f);
+  if ($size > $maxBytes) fseek($h, $size - $maxBytes);
+  $rows = [];
+  while (($r = fgetcsv($h, 0, ',', '"', '')) !== false) {
+    if (count($r) !== count($head)) continue;
+    $row = array_combine($head, $r);
+    if ((int)$row['time'] >= $since || !ctype_digit((string)$row['time'])) $rows[] = $row;
+  }
+  fclose($h);
+  return $rows;
+}
+
+/* drop rows older than the retention; the files are in RAM and rewritten line by line (never read whole) */
+function bh_trim_file(string $f, int $cut, int $keepLast = 0): void {
+  $in = @fopen($f, 'r');
+  if ($in === false) return;
+  $tmp = "$f.tmp." . getmypid();
+  $out = @fopen($tmp, 'w');
+  if ($out === false) { fclose($in); return; }
+  $head = fgets($in);
+  if ($head !== false) fwrite($out, $head);
+  $dropped = 0; $kept = [];
+  while (($l = fgets($in)) !== false) {
+    if ($keepLast > 0) { $kept[] = $l; if (count($kept) > $keepLast) { array_shift($kept); $dropped++; } continue; }
+    if ((int)$l >= $cut) fwrite($out, $l); else $dropped++;
+  }
+  foreach ($kept as $l) fwrite($out, $l);
+  fclose($in); fclose($out);
+  if ($dropped > 0) @rename($tmp, $f); else @unlink($tmp);
+}
+
+function bh_trim(): void {
+  foreach (['timeline.csv' => BH_TIMELINE_KEEP, 'groups.csv' => BH_DETAIL_KEEP, 'procs.csv' => BH_DETAIL_KEEP] as $file => $keep) {
+    if (is_file(bh_state($file))) bh_trim_file(bh_state($file), time() - $keep);
+  }
+  $kills = glob(bh_state('kills/*.txt')) ?: [];
+  sort($kills);
+  foreach (array_slice($kills, 0, max(0, count($kills) - BH_KILL_FILES_KEEP)) as $k) @unlink($k);
+  if (is_file(bh_state('kills.csv'))) bh_trim_file(bh_state('kills.csv'), 0, 1000);
+}
+
+/* ---------- flash copy (hourly, never per sample) ---------- */
+function bh_diag_files(): array {
+  $files = [];
+  foreach (['timeline.csv', 'groups.csv', 'procs.csv', 'kills.csv', 'peaks.json', 'names.json', 'notified.json'] as $f) if (is_file(bh_state($f))) $files[] = $f;
+  $kills = glob(bh_state('kills/*.txt')) ?: [];
+  sort($kills);
+  foreach (array_slice($kills, -50) as $k) $files[] = 'kills/' . basename($k);
+  return $files;
+}
+
+/* One archive on the flash drive, replaced as a whole: 1 file write per flush. Skipped when nothing changed. */
+function bh_flush(bool $force = false): array {
+  $files = bh_diag_files();
+  if (!$files) return [false, 'nothing to copy'];
+  $sig = '';
+  foreach ($files as $f) $sig .= $f . ':' . @filesize(bh_state($f)) . ':' . @filemtime(bh_state($f)) . ';';
+  $sig = md5($sig);
+  if (!$force && trim((string)bh_read(bh_state('.flushed'), 64)) === $sig) return [false, 'unchanged since the last copy'];
+  $dst = bh_flash('diag/bulkhead-diag.tar.gz');
+  if (!is_dir(dirname($dst)) && !@mkdir(dirname($dst), 0755, true)) return [false, 'cannot create ' . dirname($dst)];
+  $tmp = bh_state('.diag.tar.gz');
+  $cmd = array_merge(['tar', '-C', bh_state(), '-czf', $tmp], $files);
+  $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+  if (!is_resource($p) || proc_close($p) !== 0 || !is_file($tmp)) { @unlink($tmp); return [false, 'tar failed']; }
+  $size = (int)filesize($tmp);
+  $ftmp = "$dst.tmp." . getmypid();
+  $ok = $size > 0 && @copy($tmp, $ftmp) && (int)@filesize($ftmp) === $size && @rename($ftmp, $dst);
+  @unlink($tmp);
+  if (!$ok) { @unlink($ftmp); return [false, 'cannot write ' . $dst]; }
+  bh_write_atomic(bh_state('.flushed'), $sig);
+  return [true, 'copied ' . count($files) . ' files, ' . bh_fmt($size) . ' to ' . $dst];
+}
+
+/* at start: an empty RAM state takes the last flash copy, so history survives a reboot */
+function bh_seed(): string {
+  $src = bh_flash('diag/bulkhead-diag.tar.gz');
+  if (is_file(bh_state('timeline.csv')) || !is_file($src)) return '';
+  @mkdir(bh_state(), 0755, true);
+  $p = proc_open(['tar', '-C', bh_state(), '--no-same-owner', '-xzf', $src], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+  $ok = is_resource($p) && proc_close($p) === 0;
+  return $ok ? 'history restored from ' . $src : 'could not read ' . $src;
+}
+
+/* ---------- kills ---------- */
+function bh_kills(int $limit = 200): array {
+  $rows = bh_csv('kills.csv');
+  $names = bh_read_json(bh_state('names.json')) ?? [];
+  $out = [];
+  foreach (array_reverse(array_slice($rows, -$limit)) as $r) {
+    $r['where'] = bh_label($r['cgroup'] ?? '/', $names);
+    $out[] = $r;
+  }
+  return $out;
+}
+
+function bh_kill_snapshot(string $name): ?string {
+  if (preg_match('/^\d{8}-\d{6}-(kill|would-kill|no-victim)-\d+\.txt$/', $name) !== 1) return null;
+  return bh_read(bh_state("kills/$name"), 262144);
+}
+
+/* New lines of kills.csv become Unraid notifications: every kill at once, would-kill and no-victim at most one per 10 min.
+ * Lines are recognised by time and pid, not by count, so trimming the file never sends old ones again. */
+function bh_notify_kills(array $cfg, bool $send = true): array {
+  $state = bh_read_json(bh_state('notified.json')) ?? [];
+  $state += ['last_time' => null, 'last_keys' => [], 'last_warn' => 0];
+  $rows = bh_csv('kills.csv');
+  if ($state['last_time'] === null) {   // first run: what is already there was before this daemon, nothing is sent for it
+    $last = end($rows);
+    $state['last_time'] = $last ? (int)strtotime($last['time']) : 0;
+    $state['last_keys'] = $last ? [$last['time'] . '|' . $last['pid']] : [];
+    bh_write_json(bh_state('notified.json'), $state);
+    return [];
+  }
+  $new = [];
+  foreach ($rows as $r) {
+    $t = (int)strtotime($r['time']);
+    $k = $r['time'] . '|' . $r['pid'];
+    if ($t > $state['last_time'] || ($t === $state['last_time'] && !in_array($k, $state['last_keys'], true))) $new[] = $r;
+  }
+  $state += ['pending' => []];
+  if (!$new && !$state['pending']) return [];
+  $sent = [];
+  $names = bh_read_json(bh_state('names.json')) ?? [];
+  foreach ($new as $r) {
+    $t = (int)strtotime($r['time']);
+    if ($t > $state['last_time']) { $state['last_time'] = $t; $state['last_keys'] = []; }
+    $state['last_keys'][] = $r['time'] . '|' . $r['pid'];
+    $where = bh_label($r['cgroup'], $names);
+    $rss = bh_fmt((int)$r['rss_kB'] * 1024);
+    $avail = bh_fmt((int)$r['available_kB'] * 1024) . ' available, threshold ' . bh_fmt((int)$r['threshold_kB'] * 1024);
+    if ($r['action'] === 'kill') {
+      $sent[] = ["Bulkhead killed {$r['comm']} ($where, $rss)", "Memory was low ($avail). Pid {$r['pid']}, {$r['exe']}. Details: Bulkhead, Kill log.", 'alert'];
+    } elseif (time() - (int)$state['last_warn'] >= 600) {
+      $subj = $r['action'] === 'would-kill' ? "Bulkhead (observe) would kill {$r['comm']} ($where, $rss)" : 'Bulkhead: memory low, no process large enough to kill';
+      $sent[] = [$subj, "Memory was low ($avail). Nothing was killed" . ($r['action'] === 'would-kill' ? ': the killer is in observe mode.' : ': the memory is held elsewhere (Shmem ' . bh_fmt((int)$r['Shmem_kB'] * 1024) . ').') . ' Details: Bulkhead, Kill log.', 'warning'];
+      $state['last_warn'] = time();
+    }
+  }
+  if ($send && $cfg['NOTIFY'] === 'yes') {
+    $queue = array_merge((array)$state['pending'], array_map(fn($x) => [$x[0], $x[1], $x[2], 0], $sent));
+    $state['pending'] = [];
+    foreach ($queue as $i => [$s, $d, $lvl, $tries]) {
+      if ($i > 0) sleep(1);   // Unraid names a notification by event and second and drops a second one in the same second
+      $cmd = [bh_p('/usr/local/emhttp/webGui/scripts/notify'), '-e', 'Bulkhead', '-s', $s, '-d', $d, '-i', $lvl, '-l', '/Settings/Bulkhead'];
+      $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+      if (!is_resource($p) || proc_close($p) !== 0) {
+        bh_log("notify failed (try " . ($tries + 1) . " of 5): $s");
+        if ($tries + 1 < 5) $state['pending'][] = [$s, $d, $lvl, $tries + 1];
+      }
+    }
+  }
+  bh_write_json(bh_state('notified.json'), $state);
+  return $sent;
+}
+
+/* ---------- recommendations ---------- */
+function bh_observed(array $e): int { return (int)$e['samples'] * (int)($e['interval'] ?? 60); }
+
+function bh_recommend(int $peak, float $factor): int { return max(128 * BH_MiB, bh_round_up((int)ceil($peak * $factor), 64 * BH_MiB)); }
+
+function bh_recommendations(array $cfg, array $plan): array {
+  $peaks = bh_read_json(bh_state('peaks.json')) ?? [];
+  $f = (float)$cfg['RECOMMEND_FACTOR'];
+  $total = (int)(bh_meminfo()['MemTotal'] ?? 0);
+  $row = function (string $k, ?int $since_start) use ($peaks, $f) {
+    $e = $peaks[$k] ?? null;
+    $ours = $e['peak'] ?? 0;
+    $basis = max($ours, (int)$since_start);
+    $obs = $e ? bh_observed($e) : 0;
+    return ['peak' => $ours ?: null, 'peak_at' => $e['peak_at'] ?? null, 'peak_since_start' => $since_start, 'observed_s' => $obs,
+            'first' => $e['first'] ?? null, 'enough' => $obs >= 86400, 'suggest' => $basis > 0 ? bh_recommend($basis, $f) : null,
+            'reason' => $basis > 0 ? 'peak ' . bh_fmt($basis) . ($basis === $ours ? ' (sampled)' : ' (memory.peak since start)') . " × $f" : ''];
+  };
+  $out = ['factor' => $f, 'containers' => [], 'plugins' => [], 'docker' => null];
+  foreach ($plan['containers'] ?? [] as $c) {
+    $r = $row('container:' . $c['name'], is_int($c['stats']['peak'] ?? null) ? $c['stats']['peak'] : null);
+    $out['containers'][] = $r + ['name' => $c['name'], 'own_limit' => $c['own_limit'], 'current' => $c['stats']['current'] ?? null, 'target' => $c['target'], 'state' => $c['state'], 'why' => $c['why'], 'source' => $c['source']];
+  }
+  foreach ($plan['plugins'] ?? [] as $p) {
+    $r = $row('plugin:' . $p['name'], null);
+    $out['plugins'][] = $r + ['name' => $p['name'], 'procs' => $p['procs'], 'comms' => $p['comms'], 'current' => $p['rss'], 'target' => $p['target'], 'state' => $p['state'], 'why' => $p['why'], 'source' => $p['source']];
+  }
+  $d = $plan['docker'] ?? [];
+  if (!empty($d['stats']['exists'])) {
+    $e = $peaks['docker:docker'] ?? null;
+    $ours = $e['peak'] ?? 0;
+    $sug = $ours > 0 ? min(bh_recommend($ours, $f), (int)floor($total * 0.9 / BH_MiB) * BH_MiB) : null;
+    $out['docker'] = ['peak' => $ours ?: null, 'peak_at' => $e['peak_at'] ?? null, 'peak_since_start' => $d['stats']['peak'] ?? null,
+      'observed_s' => $e ? bh_observed($e) : 0, 'enough' => $e && bh_observed($e) >= 86400, 'current' => $d['stats']['current'] ?? null,
+      'target' => $d['target'], 'state' => $d['state'], 'suggest' => $sug,
+      'reason' => $ours > 0 ? 'sampled peak ' . bh_fmt($ours) . " × $f, at most 90% of RAM (" . bh_fmt((int)floor($total * 0.9)) . ')' : ''];
+  }
+  return $out;
+}
+
+/* ---------- assessments ---------- */
+/* least-squares slope in bytes per hour of (time, value) points */
+function bh_slope(array $pts): ?float {
+  $n = count($pts);
+  if ($n < 5) return null;
+  $sx = $sy = $sxx = $sxy = 0.0;
+  $t0 = $pts[0][0];
+  foreach ($pts as [$x, $y]) { $x = ($x - $t0) / 3600; $sx += $x; $sy += $y; $sxx += $x * $x; $sxy += $x * $y; }
+  $den = $n * $sxx - $sx * $sx;
+  return $den == 0 ? null : ($n * $sxy - $sx * $sy) / $den;
+}
+
+function bh_assessments(array $cfg, array $plan, array $cfgErrors = []): array {
+  $a = [];
+  $add = function (string $lvl, string $text, string $cause, string $source) use (&$a) { $a[] = compact('lvl', 'text', 'cause', 'source'); };
+  $m = bh_meminfo();
+  $os = bh_oomd_status();
+  $total = (int)($m['MemTotal'] ?? 0);
+  foreach ($cfgErrors as $e) $add('act', "Setting not used: $e.", 'The settings file has a value Bulkhead does not accept.', bh_flash('bulkhead.cfg'));
+  foreach ($plan['errors'] ?? [] as $e) $add('act', $e, 'Checked at every scan.', '/sys/fs/cgroup/cgroup.controllers');
+  $modes = ['Docker cap' => 'DOCKER_CAP_MODE', 'Container caps' => 'CONTAINER_CAP_MODE', 'Plugin caps' => 'PLUGIN_CAP_MODE', 'Protection' => 'PROTECT_MODE', 'Early OOM killer' => 'OOM_MODE'];
+  $obs = array_keys(array_filter($modes, fn($k) => $cfg[$k] === 'observe'));
+  if ($obs) $add('info', 'Observe mode: ' . implode(', ', $obs) . '. Nothing of these is enforced; the Caps and Kill log tabs show what enforce would do.', 'Fresh installs start in observe so you can judge the caps from your own data first.', 'Settings tab');
+
+  /* the early OOM killer */
+  $since = time() - 86400;
+  $kills = array_filter(bh_kills(500), fn($r) => strtotime($r['time']) >= $since);
+  if ($cfg['OOM_MODE'] !== 'off') {
+    $age = isset($os['epoch']) ? time() - (int)$os['epoch'] : null;
+    if ($age === null || $age > 30) $add('act', 'The early OOM killer is not running' . ($age !== null ? ' (last status ' . $age . ' s ago)' : '') . '.', 'bulkhead-oomd writes its status every 5 s.', bh_state('oomd.status'));
+    else {
+      $thr = (int)$os['threshold_kB'] * 1024; $av = (int)$os['available_kB'] * 1024;
+      $lvl = $av < $thr * 2 ? 'watch' : 'ok';
+      $add($lvl, 'Available memory ' . bh_fmt($av) . ', ' . bh_fmt($av - $thr) . ' above the kill threshold ' . bh_fmt($thr) . ' (' . $cfg['OOM_MODE'] . ').',
+        'Available = MemAvailable ' . bh_fmt((int)$os['MemAvailable_kB'] * 1024) . ' + reclaimable ZFS ARC ' . bh_fmt((int)$os['ARC_reclaimable_kB'] * 1024) . '; threshold = the smaller of ' . $cfg['OOM_MIN_PCT'] . '% of RAM and ' . $cfg['OOM_MIN_MB'] . ' MiB.', bh_state('oomd.status') . ', /proc/meminfo');
+    }
+  }
+  $by = [];
+  foreach ($kills as $k) $by[$k['action']][] = ($k['comm'] ?? '?') . ' (' . ($k['where'] ?? '?') . ')';
+  if (!empty($by['kill'])) $add('act', count($by['kill']) . ' kill(s) in the last 24 h: ' . implode(', ', array_unique($by['kill'])) . '.', 'Memory stayed below the threshold for ' . $cfg['OOM_SUSTAIN'] . ' s.', bh_state('kills.csv'));
+  if (!empty($by['would-kill'])) $add('watch', count($by['would-kill']) . ' would-kill(s) in the last 24 h: ' . implode(', ', array_unique($by['would-kill'])) . '. If these are the processes you would want gone, enforce is safe to consider.', 'Observe mode logs what it would kill, at most once a minute.', bh_state('kills.csv'));
+  if (!empty($by['no-victim'])) $add('act', 'Memory was low ' . count($by['no-victim']) . ' time(s) in the last 24 h while no process was large enough to kill: memory was held elsewhere (Shmem, tmpfs, kernel).', 'The largest candidate was under ' . $cfg['OOM_MIN_VICTIM_MB'] . ' MiB.', bh_state('kills.csv'));
+
+  /* timeline: host trend, Shmem */
+  $tl = bh_csv('timeline.csv', time() - 3600);
+  $pts = array_map(fn($r) => [(int)$r['time'], (int)$r['available']], $tl);
+  $sl = bh_slope($pts);
+  if ($sl !== null && $sl < -256 * BH_MiB && isset($os['threshold_kB'])) {
+    $hrs = ((int)($m['available'] ?? 0) - (int)$os['threshold_kB'] * 1024) / -$sl;
+    $add($hrs < 6 ? 'act' : 'watch', 'Available memory is falling ' . bh_fmt((int)-$sl) . '/h; at this rate it reaches the kill threshold in ' . sprintf('%.1f', max(0, $hrs)) . ' h.', 'Least-squares slope over the last hour (' . count($pts) . ' samples).', bh_state('timeline.csv'));
+  }
+  $sh = (int)($m['Shmem'] ?? 0);
+  if ($total > 0) {
+    $share = $sh / $total;
+    $add($share >= 0.15 ? 'watch' : 'ok', 'Shmem ' . bh_fmt($sh) . ' (' . round($share * 100) . '% of RAM).', 'Shared memory and tmpfs (RAM disks) cannot be freed by killing a process.', '/proc/meminfo Shmem');
+  }
+
+  /* Docker group */
+  $d = $plan['docker'] ?? [];
+  if (!empty($d['stats']['exists'])) {
+    $cur = $d['stats']['current']; $max = $d['stats']['max']; $pk = $d['stats']['peak']; $tg = $d['target'];
+    $gl = array_filter(bh_csv('groups.csv', time() - 3600), fn($r) => $r['kind'] === 'docker');
+    $gp = array_map(fn($r) => [(int)$r['time'], (int)$r['current']], array_values($gl));
+    $gs = $gp && end($gp)[0] - $gp[0][0] >= 1800 ? bh_slope($gp) : null;   // under 30 minutes of samples a slope is noise
+    $cap = is_int($max) ? $max : $tg;
+    $txt = 'Docker uses ' . bh_fmt($cur) . (is_int($max) ? ' of its cap ' . bh_fmt($max) : ' (no cap in force; ' . ($d['mode'] === 'off' ? 'cap off' : 'would-be cap ' . bh_fmt($tg)) . ')');
+    if ($gs !== null && abs($gs) >= 64 * BH_MiB) $txt .= ', ' . ($gs > 0 ? 'growing ' : 'shrinking ') . bh_fmt((int)abs($gs)) . '/h';
+    $lvl = 'ok';
+    if (is_int($cap) && is_int($cur) && $cur > 0.8 * $cap) $lvl = 'watch';
+    if ($gs !== null && $gs > 0 && is_int($cap) && is_int($cur) && ($cap - $cur) / $gs < 6) { $lvl = 'act'; $txt .= sprintf('; at this rate it reaches the cap in %.1f h', max(0, ($cap - $cur) / $gs)); }
+    $add($lvl, $txt . '.', 'memory.current of the docker cgroup' . ($gs !== null ? ', slope over the last hour' : ''), '/sys/fs/cgroup/docker/memory.current, ' . bh_state('groups.csv'));
+    if (is_int($pk) && is_int($tg) && $pk > $tg) $add('watch', 'Since Docker started it peaked at ' . bh_fmt($pk) . ', above the ' . ($d['mode'] === 'enforce' ? '' : 'would-be ') . 'cap ' . bh_fmt($tg) . '. With the cap enforced, the kernel would have killed inside Docker at ' . bh_fmt($tg) . ' instead of letting the whole server run short.', 'memory.peak counts from when Docker started, including any time before Bulkhead was installed.', '/sys/fs/cgroup/docker/memory.peak');
+    if (!empty($d['why'])) $add($d['state'] === 'held' ? 'act' : 'watch', $d['why'], 'Bulkhead never writes a cap below current usage.', '/sys/fs/cgroup/docker/memory.current');
+    $ok = (int)($d['stats']['events']['oom_kill'] ?? 0);
+    if ($ok > 0) $add('watch', "The kernel killed $ok process(es) inside Docker for memory since Docker started.", 'A cap on the Docker group or a container was reached.', '/sys/fs/cgroup/docker/memory.events oom_kill');
+    if (($m['SwapTotal'] ?? 0) > 0 && ($d['stats']['swap_max'] ?? null) === 'max') $add('watch', 'Swap is on and the Docker group has no swap limit: containers can push host memory to swap instead of hitting the cap.', 'memory.swap.max is max.', '/sys/fs/cgroup/docker/memory.swap.max');
+    /* the grower: container with the largest slope */
+    $gc = [];
+    foreach (bh_csv('groups.csv', time() - 3600) as $r) if ($r['kind'] === 'container' && $r['current'] !== '') $gc[$r['name']][] = [(int)$r['time'], (int)$r['current']];
+    /* a container with its own template limit cannot grow past it; under 30 minutes of samples a slope is noise */
+    $bounded = array_column(array_filter($plan['containers'] ?? [], fn($c) => ($c['own_limit'] ?? 0) > 0), 'name');
+    $best = null;
+    foreach ($gc as $n => $p) {
+      if (in_array((string)$n, $bounded, true)) continue;   // a name like "123" became an int array key
+      $span = end($p)[0] - $p[0][0];
+      $s = $span >= 1800 ? bh_slope($p) : null;
+      if ($s !== null && $s > 128 * BH_MiB && ($best === null || $s > $best[1])) $best = [$n, $s, $span];
+    }
+    if ($best) $add('watch', "→ {$best[0]} is the grower: +" . bh_fmt((int)$best[1]) . '/h over the last ' . (int)round($best[2] / 60) . ' minutes.', 'Container with the largest least-squares slope of memory.current, among containers without their own limit, from at least 30 minutes of samples.', bh_state('groups.csv'));
+  } else $add('info', 'Docker is not running: no Docker group to cap.', 'No /sys/fs/cgroup/docker.', '/sys/fs/cgroup/docker');
+
+  /* containers held, plugins near cap */
+  foreach ($plan['containers'] ?? [] as $c) if ($c['state'] === 'held') $add('act', $c['name'] . ': ' . $c['why'], 'Bulkhead never writes a cap below current usage.', "/sys/fs/cgroup/docker/{$c['id']}/memory.current");
+  foreach ($plan['plugins'] ?? [] as $p) {
+    if ($p['state'] === 'held') $add('act', $p['name'] . ': ' . $p['why'], 'Bulkhead never writes a cap below current usage.', '/proc/<pid>/stat RSS');
+    elseif ($p['target'] > 0 && $p['rss'] > 0.8 * $p['target']) $add('watch', $p['name'] . ' uses ' . bh_fmt($p['rss']) . ', ' . round(100 * $p['rss'] / $p['target']) . '% of its ' . ($p['state'] === 'applied' ? '' : 'would-be ') . 'cap ' . bh_fmt($p['target']) . '.', 'RSS of its processes.', '/proc/<pid>/stat');
+  }
+
+  /* protection */
+  $pr = $plan['protect'] ?? [];
+  if ($pr) {
+    $n = count($pr['procs']);
+    $roles = array_count_values(array_column($pr['procs'], 'role'));
+    $missing = array_diff(['sshd', 'emhttpd', 'nginx'], array_keys($roles));
+    $txt = ($pr['mode'] === 'enforce' ? 'Protected: ' : ($pr['mode'] === 'observe' ? 'Would protect: ' : 'Protection off; candidates: ')) . "$n processes (" . implode(', ', array_map(fn($r, $c) => "$r ×$c", array_keys($roles), $roles)) . '), ' . bh_fmt($pr['rss']) . ' RSS against a reserve of ' . bh_fmt($pr['reserve']) . '.';
+    $lvl = ($pr['mode'] === 'enforce' && in_array('error', array_column($pr['procs'], 'state'), true)) ? 'act' : 'ok';
+    if ($pr['rss'] > $pr['reserve'] && $pr['mode'] !== 'off') { $lvl = 'watch'; $txt .= ' They use more than the reserve: only the reserve is shielded from reclaim.'; }
+    $add($lvl, $txt, 'memory.min/memory.low keep these pages in RAM while others are reclaimed; Bulkhead\'s OOM killer never takes them. oom_score_adj is left as it is: a value set on emhttpd would be inherited by everything it starts.', '/proc/<pid>/{stat,cgroup,oom_score_adj}' . ($pr['mode'] === 'enforce' ? ', /sys/fs/cgroup/' . BH_PROTECT_GROUP : ''));
+    if ($missing) $add('watch', 'Not found running: ' . implode(', ', $missing) . '.', 'These are looked for by process name (sshd: the listener, parent pid 1).', '/proc/<pid>/stat');
+    if (!empty($pr['why'])) $add('watch', $pr['why'], 'Kernel cgroup-v2 documentation on memory.min.', 'Settings: Reserve for SSH and the web GUI');
+    $fp = $pr['php_fpm'] ?? null;
+    if ($fp !== null) {
+      $busy = $fp['max'] > 0 && $fp['workers'] >= 0.8 * $fp['max'];
+      $add($busy ? 'watch' : 'info', "Web GUI PHP workers: {$fp['workers']}" . ($fp['max'] > 0 ? " of {$fp['max']} (pm.max_children)" : '') . ', ' . bh_fmt($fp['rss']) . ' RSS.' . ($busy ? ' Near the limit: further GUI requests wait for a free worker, and the GUI stalls when none frees up.' : ''), 'Children of the php-fpm master (parent pid 1). Bulkhead\'s OOM killer judges them as one pool and never takes the master. The "reached max_children" syslog line is counted by Lookout.', '/proc/<pid>/stat, /etc/php-fpm.d/www.conf');
+    }
+  }
+  $psi = bh_psi();
+  $add('info', $psi === null ? 'Memory pressure (PSI) is not available on this kernel (no /proc/pressure/memory); Bulkhead judges from MemAvailable and the cgroup counters.' : sprintf('Memory pressure (PSI) some avg60 %.1f%%, full avg60 %.1f%%.', $psi['some'][1] ?? 0, $psi['full'][1] ?? 0), 'PSI is the kernel\'s measure of time lost waiting for memory.', '/proc/pressure/memory');
+  $order = ['act' => 0, 'watch' => 1, 'info' => 2, 'ok' => 3];
+  usort($a, fn($x, $y) => $order[$x['lvl']] <=> $order[$y['lvl']]);
+  return $a;
+}

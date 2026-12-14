@@ -1,0 +1,216 @@
+P: /devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=Cruzer Fit\n
+A: rev=1.00\n
+A: state=running\n
+A: type=0\n
+A: vendor=SanDisk\n
+
+P: /devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block/sda
+N: sda
+S: disk/by-id/usb-SanDisk_Cruzer_Fit_EXFL0001-0:0
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=0
+E: DEVNAME=/dev/sda
+E: DEVLINKS=/dev/disk/by-id/usb-SanDisk_Cruzer_Fit_EXFL0001-0:0
+A: dev=8:0\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=1\n
+A: ro=0\n
+A: size=62521344\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block/sda/sda1
+N: sda1
+S: disk/by-label/UNRAID
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=1
+E: PARTN=1
+E: DEVNAME=/dev/sda1
+A: dev=8:1\n
+A: partition=1\n
+A: ro=0\n
+A: size=62519296\n
+A: start=2048\n
+
+P: /devices/pci0000:00/0000:00:1c.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=8086:54B8
+E: PCI_SUBSYS_ID=8086:7270
+E: PCI_SLOT_NAME=0000:00:1c.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=1\n
+A: device=0x54b8\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=1\n
+A: subsystem_device=0x7270\n
+A: subsystem_vendor=0x8086\n
+A: vendor=0x8086\n
+L: driver=../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:01:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=nvme
+E: PCI_ID=15B7:5030
+E: PCI_SUBSYS_ID=15B7:5030
+E: PCI_SLOT_NAME=0000:01:00.0
+A: class=0x010802\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=1\n
+A: device=0x5030\n
+A: max_link_speed=16.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x5030\n
+A: subsystem_vendor=0x15b7\n
+A: vendor=0x15b7\n
+L: driver=../../../../bus/pci/drivers/nvme
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:01:00.0/nvme/nvme0
+E: SUBSYSTEM=nvme
+A: address=0000:01:00.0\n
+A: firmware_rev=620361WD\n
+A: model=WD_BLACK SN850X 2000GB\n
+A: serial=EXNV00F0A7E6\n
+A: state=live\n
+A: transport=pcie\n
+L: device=../../../0000:01:00.0
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:01:00.0/nvme/nvme0/block/nvme0n1
+N: nvme0n1
+S: disk/by-id/nvme-WD_BLACK_SN850X_2000GB_EXNV00F0A7E6
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=259
+E: MINOR=0
+E: DEVNAME=/dev/nvme0n1
+E: DEVLINKS=/dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_EXNV00F0A7E6
+A: dev=259:0\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=3907029168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:01:00.0/nvme/nvme0/block/nvme0n1/nvme0n1p1
+N: nvme0n1p1
+S: disk/by-id/nvme-WD_BLACK_SN850X_2000GB_EXNV00F0A7E6-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=259
+E: MINOR=1
+E: PARTN=1
+E: DEVNAME=/dev/nvme0n1p1
+E: DEVLINKS=/dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_EXNV00F0A7E6-part1
+A: dev=259:1\n
+A: partition=1\n
+A: ro=0\n
+A: size=3907027120\n
+A: start=2048\n
+
+P: /devices/pci0000:00/0000:00:1d.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=8086:54B0
+E: PCI_SUBSYS_ID=8086:7270
+E: PCI_SLOT_NAME=0000:00:1d.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x54b0\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=2\n
+A: subsystem_device=0x7270\n
+A: subsystem_vendor=0x8086\n
+A: vendor=0x8086\n
+L: driver=../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:02:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=nvme
+E: PCI_ID=C0A9:5421
+E: PCI_SUBSYS_ID=C0A9:5421
+E: PCI_SLOT_NAME=0000:02:00.0
+A: class=0x010802\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x5421\n
+A: max_link_speed=16.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x5421\n
+A: subsystem_vendor=0xc0a9\n
+A: vendor=0xc0a9\n
+L: driver=../../../../bus/pci/drivers/nvme
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:02:00.0/nvme/nvme1
+E: SUBSYSTEM=nvme
+A: address=0000:02:00.0\n
+A: firmware_rev=P9CR40A\n
+A: model=CT4000P3PSSD8\n
+A: serial=EXNV01ECE7DB\n
+A: state=live\n
+A: transport=pcie\n
+L: device=../../../0000:02:00.0
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:02:00.0/nvme/nvme1/block/nvme1n1
+N: nvme1n1
+S: disk/by-id/nvme-CT4000P3PSSD8_EXNV01ECE7DB
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=259
+E: MINOR=2
+E: DEVNAME=/dev/nvme1n1
+E: DEVLINKS=/dev/disk/by-id/nvme-CT4000P3PSSD8_EXNV01ECE7DB
+A: dev=259:2\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=7814037168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:02:00.0/nvme/nvme1/block/nvme1n1/nvme1n1p1
+N: nvme1n1p1
+S: disk/by-id/nvme-CT4000P3PSSD8_EXNV01ECE7DB-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=259
+E: MINOR=3
+E: PARTN=1
+E: DEVNAME=/dev/nvme1n1p1
+E: DEVLINKS=/dev/disk/by-id/nvme-CT4000P3PSSD8_EXNV01ECE7DB-part1
+A: dev=259:3\n
+A: partition=1\n
+A: ro=0\n
+A: size=7814035120\n
+A: start=2048\n
+
+P: /devices/virtual/dmi/id
+E: SUBSYSTEM=dmi
+A: bios_date=01/01/2025\n
+A: bios_vendor=American Megatrends International, LLC.\n
+A: bios_version=EX1.00\n
+A: board_name=N100 Board\n
+A: board_vendor=Example Systems\n
+A: product_name=Mini PC N100\n
+A: sys_vendor=Example Systems\n

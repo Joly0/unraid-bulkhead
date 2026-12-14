@@ -1,0 +1,63 @@
+{
+    "format": "hwfx",
+    "format_version": 2,
+    "id": "nvme-mini",
+    "description": "Small NVMe-only Unraid box (Intel N100 class): two NVMe drives on CPU root ports at Gen3 x1/x2, no SATA drives, no array, one btrfs pool \"fast\".",
+    "source": "example",
+    "written": "2026-12-05",
+    "os": {
+        "name": "Unraid",
+        "version": "7.3.4",
+        "kernel": "6.18.58-Unraid"
+    },
+    "tools": {
+        "lsblk": "util-linux 2.41",
+        "blkid": "util-linux 2.41",
+        "btrfs": "btrfs-progs 6.x"
+    },
+    "anonymised": {
+        "serials": "invented",
+        "uuids": "invented",
+        "wwn": "none",
+        "mac": "none",
+        "hostname": "none",
+        "dmi": "example values"
+    },
+    "platforms": [
+        "unraid"
+    ],
+    "files": [
+        {
+            "path": "sysfs.umockdev",
+            "kind": "umockdev",
+            "layer": "hardware",
+            "command": "umockdev-record --all (block devices, their parents, ata/scsi/dmi classes)"
+        },
+        {
+            "path": "lsblk.json",
+            "kind": "lsblk",
+            "layer": "hardware",
+            "command": "lsblk --json --output-all --bytes"
+        },
+        {
+            "path": "blkid.export",
+            "kind": "blkid",
+            "layer": "hardware",
+            "command": "blkid -p -o export <every disk and partition node>"
+        },
+        {
+            "path": "cmd/btrfs-filesystem-show.txt",
+            "kind": "btrfs-show",
+            "layer": "hardware",
+            "command": "btrfs filesystem show --mounted --raw"
+        },
+        {
+            "path": "platforms/unraid/disks.ini",
+            "kind": "unraid-state",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/disks.ini",
+            "command": "Unraid emhttpd state file (fields cut to the ones the tests read)",
+            "platform": "unraid"
+        }
+    ]
+}

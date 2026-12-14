@@ -1,0 +1,11 @@
+  pool: tank
+ state: ONLINE
+config:
+
+	NAME                      STATE     READ WRITE CKSUM
+	tank                      ONLINE       0     0     0
+	  1111111111111111111     ONLINE       0     0     0
+	    2222222222222222222   ONLINE       0     0     0
+	    3333333333333333333   ONLINE       0     0     0
+
+errors: No known data errors

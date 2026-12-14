@@ -1,0 +1,219 @@
+{
+    "format": "hwfx",
+    "format_version": 2,
+    "id": "16bay-sata-jbod",
+    "description": "Unraid server with a 16-bay SATA JBOD behind a PCIe switch card with four 4-port AHCI controllers (QXP-1600eS + TL-D1600S type); 12 drives, 4 empty bays (HDD3, HDD7, SSD3, SSD4).",
+    "source": "example",
+    "written": "2026-12-05",
+    "os": {
+        "name": "Unraid",
+        "version": "7.3.4",
+        "kernel": "6.18.58-Unraid"
+    },
+    "tools": {
+        "lsblk": "util-linux 2.41",
+        "blkid": "util-linux 2.41",
+        "smartctl": "7.5"
+    },
+    "anonymised": {
+        "serials": "invented",
+        "uuids": "invented",
+        "wwn": "none",
+        "mac": "none",
+        "hostname": "none"
+    },
+    "labels": {
+        "sdk": {
+            "bay": "HDD1",
+            "controller": "0000:05:00.0",
+            "port": 4,
+            "content": "cleared"
+        },
+        "sdj": {
+            "bay": "HDD2",
+            "controller": "0000:05:00.0",
+            "port": 3,
+            "content": "btrfs"
+        },
+        "sde": {
+            "bay": "HDD4",
+            "controller": "0000:05:00.0",
+            "port": 1,
+            "content": "btrfs"
+        },
+        "sdp": {
+            "bay": "HDD5",
+            "controller": "0000:06:00.0",
+            "port": 4,
+            "content": "btrfs"
+        },
+        "sdo": {
+            "bay": "HDD6",
+            "controller": "0000:06:00.0",
+            "port": 3,
+            "content": "btrfs"
+        },
+        "sdf": {
+            "bay": "HDD8",
+            "controller": "0000:06:00.0",
+            "port": 1,
+            "content": "btrfs"
+        },
+        "sdn": {
+            "bay": "HDD9",
+            "controller": "0000:03:00.0",
+            "port": 4,
+            "content": "btrfs"
+        },
+        "sdm": {
+            "bay": "HDD10",
+            "controller": "0000:03:00.0",
+            "port": 3,
+            "content": "btrfs"
+        },
+        "sdl": {
+            "bay": "HDD11",
+            "controller": "0000:03:00.0",
+            "port": 2,
+            "content": "btrfs"
+        },
+        "sdi": {
+            "bay": "HDD12",
+            "controller": "0000:03:00.0",
+            "port": 1,
+            "content": "btrfs"
+        },
+        "sdh": {
+            "bay": "SSD1",
+            "controller": "0000:04:00.0",
+            "port": 4,
+            "content": "none"
+        },
+        "sdg": {
+            "bay": "SSD2",
+            "controller": "0000:04:00.0",
+            "port": 3,
+            "content": "none"
+        }
+    },
+    "notes": "Bays: each ASM1164 serves four bays in reverse port order (port 1 = highest bay of the group); controller 03:00.0 = HDD9-12, 04 = SSD1-4, 05 = HDD1-4, 06 = HDD5-8.",
+    "platforms": [
+        "unraid"
+    ],
+    "files": [
+        {
+            "path": "sysfs.umockdev",
+            "kind": "umockdev",
+            "layer": "hardware",
+            "command": "umockdev-record --all (block devices, their parents, ata/scsi/dmi classes)"
+        },
+        {
+            "path": "lsblk.json",
+            "kind": "lsblk",
+            "layer": "hardware",
+            "command": "lsblk --json --output-all --bytes"
+        },
+        {
+            "path": "blkid.export",
+            "kind": "blkid",
+            "layer": "hardware",
+            "command": "blkid -p -o export <every disk and partition node>"
+        },
+        {
+            "path": "platforms/unraid/devs.ini",
+            "kind": "unraid-state",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/devs.ini",
+            "command": "Unraid 7.3 emhttpd state file (unassigned devices)",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev1",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev1",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev10",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev10",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev12",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev12",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev2",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev2",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev3",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev3",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev4",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev4",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev5",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev5",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev6",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev6",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev7",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev7",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev8",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev8",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/dev9",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/dev9",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        }
+    ]
+}

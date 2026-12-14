@@ -1,0 +1,130 @@
+{
+    "format": "hwfx",
+    "format_version": 2,
+    "id": "asustor-as6706t",
+    "description": "Asustor AS6706T (Lockerstor 6 Gen2) running Unraid: six SATA bays on an ASM1166, two NVMe drives as the pool cache/cache2.",
+    "source": "example",
+    "written": "2026-12-05",
+    "os": {
+        "name": "Unraid",
+        "version": "7.3.4",
+        "kernel": "6.18.58-Unraid"
+    },
+    "tools": {
+        "lsblk": "util-linux 2.41",
+        "blkid": "util-linux 2.41"
+    },
+    "anonymised": {
+        "serials": "invented",
+        "uuids": "none",
+        "wwn": "none",
+        "mac": "none",
+        "hostname": "none",
+        "dmi": "bios_version and bios_date are example values"
+    },
+    "labels": {
+        "sdb": {
+            "bay": "Bay 1",
+            "port": 1
+        },
+        "sdc": {
+            "bay": "Bay 2",
+            "port": 2
+        },
+        "sdd": {
+            "bay": "Bay 3",
+            "port": 3
+        },
+        "sde": {
+            "bay": "Bay 4",
+            "port": 4
+        },
+        "sdf": {
+            "bay": "Bay 5",
+            "port": 5
+        },
+        "sdg": {
+            "bay": "Bay 6",
+            "port": 6
+        }
+    },
+    "platforms": [
+        "unraid"
+    ],
+    "files": [
+        {
+            "path": "sysfs.umockdev",
+            "kind": "umockdev",
+            "layer": "hardware",
+            "command": "umockdev-record --all (block devices, their parents, ata/scsi/dmi classes)"
+        },
+        {
+            "path": "lsblk.json",
+            "kind": "lsblk",
+            "layer": "hardware",
+            "command": "lsblk --json --output-all --bytes"
+        },
+        {
+            "path": "blkid.export",
+            "kind": "blkid",
+            "layer": "hardware",
+            "command": "blkid -p -o export <every disk and partition node>"
+        },
+        {
+            "path": "platforms/unraid/disks.ini",
+            "kind": "unraid-state",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/disks.ini",
+            "command": "Unraid emhttpd state file (fields cut to the ones the tests read)",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/disk1",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/disk1",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/disk2",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/disk2",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/disk3",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/disk3",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/disk4",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/disk4",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/parity",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/parity",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/smart/parity2",
+            "kind": "unraid-smart",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/smart/parity2",
+            "command": "smartctl -A as Unraid saves it per slot",
+            "platform": "unraid"
+        }
+    ]
+}

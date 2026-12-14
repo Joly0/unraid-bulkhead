@@ -1,0 +1,83 @@
+{
+    "format": "hwfx",
+    "format_version": 2,
+    "id": "sata-hba-nvme",
+    "description": "Unraid server: parity and a data disk on the chipset SATA, an encrypted SAS data disk behind a SAS3008 HBA, a btrfs pool of two NVMe drives named \"nvme\", an unassigned NVMe drive, a zfs mirror of two SATA SSDs, the USB flash drive, md/dm/loop devices.",
+    "source": "example",
+    "written": "2026-12-05",
+    "os": {
+        "name": "Unraid",
+        "version": "7.3.4",
+        "kernel": "6.18.58-Unraid"
+    },
+    "tools": {
+        "lsblk": "util-linux 2.41",
+        "blkid": "util-linux 2.41",
+        "btrfs": "btrfs-progs 6.x",
+        "zpool": "OpenZFS 2.3"
+    },
+    "anonymised": {
+        "serials": "invented",
+        "uuids": "invented",
+        "wwn": "invented",
+        "mac": "none",
+        "hostname": "none"
+    },
+    "platforms": [
+        "unraid"
+    ],
+    "files": [
+        {
+            "path": "sysfs.umockdev",
+            "kind": "umockdev",
+            "layer": "hardware",
+            "command": "umockdev-record --all (block devices, their parents, ata/scsi/dmi classes)"
+        },
+        {
+            "path": "lsblk.json",
+            "kind": "lsblk",
+            "layer": "hardware",
+            "command": "lsblk --json --output-all --bytes"
+        },
+        {
+            "path": "blkid.export",
+            "kind": "blkid",
+            "layer": "hardware",
+            "command": "blkid -p -o export <every disk and partition node>"
+        },
+        {
+            "path": "cmd/btrfs-filesystem-show.txt",
+            "kind": "btrfs-show",
+            "layer": "hardware",
+            "command": "btrfs filesystem show --mounted --raw"
+        },
+        {
+            "path": "cmd/zpool-status-P.txt",
+            "kind": "zpool-status-P",
+            "layer": "hardware",
+            "command": "zpool status -P"
+        },
+        {
+            "path": "cmd/zpool-status-gP.txt",
+            "kind": "zpool-status-gP",
+            "layer": "hardware",
+            "command": "zpool status -gP"
+        },
+        {
+            "path": "platforms/unraid/devs.ini",
+            "kind": "unraid-state",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/devs.ini",
+            "command": "Unraid emhttpd state file (unassigned devices; dev2 is a drive that went away)",
+            "platform": "unraid"
+        },
+        {
+            "path": "platforms/unraid/disks.ini",
+            "kind": "unraid-state",
+            "layer": "unraid-state",
+            "mount": "/var/local/emhttp/disks.ini",
+            "command": "Unraid emhttpd state file (array and pool slots; fields cut to the ones the tests read)",
+            "platform": "unraid"
+        }
+    ]
+}

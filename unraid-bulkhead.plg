@@ -1,0 +1,93 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+  <!ENTITY name      "unraid-bulkhead">
+  <!ENTITY author    "Bulkhead project">
+  <!ENTITY version   "2026.12.14a">
+  <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main">
+  <!ENTITY pluginURL "&gitURL;/&name;.plg">
+  <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
+  <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
+  <!ENTITY md5       "91617ebac77b9b14c1c33445fb8374af">
+]>
+<!-- Bulkhead keeps an Unraid server reachable when memory runs out: a cap for Docker, caps per container and per
+     plugin daemon, a reserve for SSH and the web GUI, and an early OOM killer. Every feature is off, observe or
+     enforce; a fresh install starts in observe.
+     Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5;.
+     Built from the shared plugin kit in kit/. -->
+<PLUGIN name="&name;" author="&author;" version="&version;" min="7.3.6" icon="bulkhead.png"
+        launch="Settings/Bulkhead" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-bulkhead/issues">
+
+<CHANGES>
+###2026.12.14a
+- First public release, on GitHub. Install: Plugins, Install Plugin, with the address in the README; updates arrive through Plugins, Check for updates.
+- Every feature starts in observe, the early OOM killer included: it logs what it would end and ends nothing until you switch it to enforce on the Settings tab.
+- Memshield is now Bulkhead, named after a ship's bulkheads, which keep one leak from sinking the whole ship. New names: Utilities, Bulkhead; the command bulkhead; the log /var/log/bulkhead.log; settings in /boot/config/plugins/unraid-bulkhead.
+- Installing Bulkhead on a server with Memshield moves it over: Memshield's own stop puts back every value it changed, its settings (every mode as it was), caps and history are copied into Bulkhead's folder, Memshield is removed by the plugin manager (its .plg goes to plugins-removed), and Bulkhead starts with the same settings. If a step fails before Memshield is removed, Memshield is started again and Bulkhead is not. If one fails after it (a file of the old folder without a checked copy), the install says what is left and stops without starting Bulkhead; installing Bulkhead again carries on from there.
+</CHANGES>
+
+<!-- Pre-install: note what this run is for the message at the end, stop a running daemon (which puts back what it
+     changed), drop older packages. -->
+<FILE Run="/bin/bash">
+<INLINE>
+mkdir -p /boot/config/plugins/&name; /var/run/&name;
+OLD=
+for f in /var/log/packages/&name;-*-x86_64-1; do
+  if [ -e "$f" ]; then OLD=${f##*/&name;-}; OLD=${OLD%-x86_64-1}; fi
+done
+if [ -n "$OLD" ]; then echo "update $OLD"
+elif [ -e /boot/config/plugins/&name;.plg ]; then echo boot
+else echo fresh
+fi &gt;/var/run/&name;/install-from
+if [ -x /usr/local/bin/bulkhead ]; then
+  /usr/local/bin/bulkhead stop
+fi
+for f in /boot/config/plugins/&name;/&name;-*-x86_64-1.txz; do
+  case $f in */&name;-&version;-x86_64-1.txz) ;; *) if [ -f "$f" ]; then rm -f "$f"; fi ;; esac
+done
+exit 0
+</INLINE>
+</FILE>
+
+<!-- The package. -->
+<FILE Name="/boot/config/plugins/&name;/&pkg;" Run="upgradepkg --install-new --reinstall">
+<URL>&pkgURL;</URL>
+<MD5>&md5;</MD5>
+</FILE>
+
+<!-- Post-install, also at every boot: a server that still has Memshield (the earlier name) is moved over first (see
+     scripts/migrate-memshield; it does nothing once Memshield is gone), then the daemon starts, then the message. -->
+<FILE Run="/bin/bash">
+<INLINE>
+rm -f /var/run/&name;/migrated
+if ! /usr/local/emhttp/plugins/&name;/scripts/migrate-memshield; then
+  echo "Bulkhead is installed but not started, because the move from Memshield did not finish (see above)."
+  rm -f /var/run/&name;/install-from
+  exit 1
+fi
+/etc/rc.d/rc.bulkhead start
+MODE=; OLD=
+read -r MODE OLD 2&gt;/dev/null &lt;/var/run/&name;/install-from
+FIRST_RUN="Every feature is in observe mode: Bulkhead shows what it would do (Utilities, Bulkhead) and changes nothing until you choose enforce on its Settings tab."
+if [ -s /var/run/&name;/migrated ]; then
+  FIRST_RUN="Moved from Memshield with its settings: $(cat /var/run/&name;/migrated)."
+fi
+FIRST_RUN=$FIRST_RUN /usr/local/emhttp/plugins/&name;/kit/install-notes.sh "&version;" "$MODE" "$OLD"
+rm -f /var/run/&name;/install-from /var/run/&name;/migrated
+</INLINE>
+</FILE>
+
+<!-- Remove: stop the daemon, which puts back every cgroup value and oom_score_adj it changed, then the package and
+     the history in RAM. Settings, caps and the history copy stay on the flash drive. -->
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+if [ -x /usr/local/bin/bulkhead ]; then
+  /usr/local/bin/bulkhead stop
+fi
+removepkg &name;-&version;-x86_64-1 >/dev/null 2>&amp;1
+rm -rf /usr/local/emhttp/plugins/&name; /var/run/&name; /var/lib/&name;
+rm -f /var/log/bulkhead.log /boot/config/plugins/&name;/&name;-*-x86_64-1.txz
+echo "Bulkhead removed; every value it changed was put back. Settings and the history copy are kept in /boot/config/plugins/&name;/ (delete that folder to forget them)."
+</INLINE>
+</FILE>
+
+</PLUGIN>

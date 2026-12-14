@@ -1,0 +1,5 @@
+#!/bin/bash
+# Unraid runs this on its event (emhttp_event): apply the caps at once instead of at the next scan, so a Docker that
+# came up again does not run without its cap for up to a scan interval.
+if [ -x /usr/local/bin/bulkhead ]; then /usr/local/bin/bulkhead reload >/dev/null; fi
+exit 0

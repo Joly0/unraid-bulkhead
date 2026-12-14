@@ -1,0 +1,8 @@
+#!/bin/bash
+# Bulkhead control, the Slackware way. The work is done by the bulkhead CLI: start runs the daemon, stop ends it and
+# puts back every cgroup value and oom_score_adj Bulkhead changed.
+CLI=/usr/local/bin/bulkhead
+case ${1:-} in
+  start|stop|restart|status|reload) exec "$CLI" "$1" ;;
+  *) echo "Usage: $0 {start|stop|restart|status|reload}"; exit 1 ;;
+esac

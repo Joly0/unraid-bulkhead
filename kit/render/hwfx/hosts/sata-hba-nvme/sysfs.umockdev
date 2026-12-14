@@ -1,0 +1,704 @@
+P: /devices/pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0/host8
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0/host8/target8:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0/host8/target8:0:0/8:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=Cruzer Fit\n
+A: rev=1.00\n
+A: state=running\n
+A: type=0\n
+A: vendor=SanDisk\n
+
+P: /devices/pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0/host8/target8:0:0/8:0:0:0/block/sdd
+N: sdd
+S: disk/by-id/usb-SanDisk_Cruzer_Fit_4C530001-0:0
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=80
+E: DEVNAME=/dev/sdd
+E: DEVLINKS=/dev/disk/by-id/usb-SanDisk_Cruzer_Fit_4C530001-0:0
+A: dev=8:80\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=1\n
+A: ro=0\n
+A: size=62521344\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:14.0/usb1/1-4/1-4:1.0/host8/target8:0:0/8:0:0:0/block/sdd/sdd1
+N: sdd1
+S: disk/by-label/UNRAID
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=81
+E: PARTN=1
+E: DEVNAME=/dev/sdd1
+A: dev=8:81\n
+A: partition=1\n
+A: ro=0\n
+A: size=62519296\n
+A: start=2048\n
+
+P: /devices/pci0000:00/0000:00:17.0
+E: SUBSYSTEM=pci
+E: DRIVER=ahci
+E: PCI_ID=8086:7A62
+E: PCI_SUBSYS_ID=8086:7270
+E: PCI_SLOT_NAME=0000:00:17.0
+A: class=0x010601\n
+A: device=0x7a62\n
+A: subsystem_device=0x7270\n
+A: subsystem_vendor=0x8086\n
+A: vendor=0x8086\n
+L: driver=../../../bus/pci/drivers/ahci
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/ata_port/ata1
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=0\n
+L: device=../../../ata1
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/host0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/host0/scsi_host/host0
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=c734ff2f\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host0
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=TOSHIBA MG10ACA2\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=0080001420202020202020202020202032434a4141414141
+L: driver=../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda
+N: sda
+S: disk/by-id/ata-TOSHIBA_MG10ACA20TE_2CJAAAAA
+S: disk/by-path/pci-0000:00:17.0-ata-1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=0
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=TOSHIBA_MG10ACA20TE
+E: ID_REVISION=0001
+E: ID_SERIAL=TOSHIBA_MG10ACA20TE_2CJAAAAA
+E: ID_SERIAL_SHORT=2CJAAAAA
+E: DEVNAME=/dev/sda
+E: DEVLINKS=/dev/disk/by-id/ata-TOSHIBA_MG10ACA20TE_2CJAAAAA
+A: dev=8:0\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=39070101168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda/sda1
+N: sda1
+S: disk/by-id/ata-TOSHIBA_MG10ACA20TE_2CJAAAAA-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=1
+E: PARTN=1
+E: DEVNAME=/dev/sda1
+E: DEVLINKS=/dev/disk/by-id/ata-TOSHIBA_MG10ACA20TE_2CJAAAAA-part1
+A: dev=8:1\n
+A: partition=1\n
+A: ro=0\n
+A: size=39070101064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/link1/ata_link/link1
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link1
+
+P: /devices/pci0000:00/0000:00:17.0/ata1/link1/dev1.0/ata_device/dev1.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev1.0
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/ata_port/ata2
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=1\n
+L: device=../../../ata2
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/host1
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/host1/scsi_host/host1
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=c734ff2f\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host1
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/host1/target1:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD80EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=008000142020202020202020202020205a41314242424242
+L: driver=../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0/block/sdb
+N: sdb
+S: disk/by-id/ata-WDC_WD80EFPX_ZA1BBBBB
+S: disk/by-id/wwn-0x5000c500aaaaaaa1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=16
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD80EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD80EFPX_ZA1BBBBB
+E: ID_SERIAL_SHORT=ZA1BBBBB
+E: DEVNAME=/dev/sdb
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD80EFPX_ZA1BBBBB
+A: dev=8:16\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=15628053168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0/block/sdb/sdb1
+N: sdb1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=17
+E: PARTN=1
+E: DEVNAME=/dev/sdb1
+A: dev=8:17\n
+A: partition=1\n
+A: ro=0\n
+A: size=15628053064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/link2/ata_link/link2
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link2
+
+P: /devices/pci0000:00/0000:00:17.0/ata2/link2/dev2.0/ata_device/dev2.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev2.0
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/ata_port/ata4
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=3\n
+L: device=../../../ata4
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/host3
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/host3/scsi_host/host3
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=c734ff2f\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host3
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/host3/target3:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/host3/target3:0:0/3:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=Samsung SSD 870 \n
+A: rev=SVT02B6Q\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=008000142020202020202020202020205335414141414141
+L: driver=../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/host3/target3:0:0/3:0:0:0/block/sde
+N: sde
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=32
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=Samsung_SSD_870_EVO_1TB
+E: ID_REVISION=SVT02B6Q
+E: ID_SERIAL=Samsung_SSD_870_EVO_1TB_S5AAAAAA
+E: ID_SERIAL_SHORT=S5AAAAAA
+E: DEVNAME=/dev/sde
+A: dev=8:32\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=1953525168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/host3/target3:0:0/3:0:0:0/block/sde/sde1
+N: sde1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=33
+E: PARTN=1
+E: DEVNAME=/dev/sde1
+A: dev=8:33\n
+A: partition=1\n
+A: ro=0\n
+A: size=1953525104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/link4/ata_link/link4
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link4
+
+P: /devices/pci0000:00/0000:00:17.0/ata4/link4/dev4.0/ata_device/dev4.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev4.0
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/ata_port/ata5
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=4\n
+L: device=../../../ata5
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/host4
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/host4/scsi_host/host4
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=c734ff2f\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host4
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/host4/target4:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/host4/target4:0:0/4:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=Samsung SSD 870 \n
+A: rev=SVT02B6Q\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=008000142020202020202020202020205335424242424242
+L: driver=../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/host4/target4:0:0/4:0:0:0/block/sdf
+N: sdf
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=48
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=Samsung_SSD_870_EVO_1TB
+E: ID_REVISION=SVT02B6Q
+E: ID_SERIAL=Samsung_SSD_870_EVO_1TB_S5BBBBBB
+E: ID_SERIAL_SHORT=S5BBBBBB
+E: DEVNAME=/dev/sdf
+A: dev=8:48\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=1953525168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/host4/target4:0:0/4:0:0:0/block/sdf/sdf1
+N: sdf1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=49
+E: PARTN=1
+E: DEVNAME=/dev/sdf1
+A: dev=8:49\n
+A: partition=1\n
+A: ro=0\n
+A: size=1953525104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/link5/ata_link/link5
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link5
+
+P: /devices/pci0000:00/0000:00:17.0/ata5/link5/dev5.0/ata_device/dev5.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev5.0
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=mpt3sas
+E: PCI_ID=1000:0097
+E: PCI_SUBSYS_ID=1000:30E0
+E: PCI_SLOT_NAME=0000:03:00.0
+A: class=0x010700\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=4\n
+A: device=0x0097\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=8\n
+A: subsystem_device=0x30e0\n
+A: subsystem_vendor=0x1000\n
+A: vendor=0x1000\n
+L: driver=../../../../bus/pci/drivers/mpt3sas
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0/host7
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0/host7/port-7:2/end_device-7:2/target7:0:2
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0/host7/port-7:2/end_device-7:2/target7:0:2/7:0:2:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=ST18000NM004J\n
+A: rev=E004\n
+A: state=running\n
+A: type=0\n
+A: vendor=SEAGATE\n
+H: vpd_pg80=008000142020202020202020202020205a41314343434343
+L: driver=../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0/host7/port-7:2/end_device-7:2/target7:0:2/7:0:2:0/block/sdc
+N: sdc
+S: disk/by-id/scsi-35000c500bbbbbbb2
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=64
+E: ID_TYPE=disk
+E: ID_BUS=scsi
+E: ID_VENDOR=SEAGATE
+E: ID_MODEL=ST18000NM004J
+E: ID_SERIAL=35000c500bbbbbbb2
+E: ID_SERIAL_SHORT=5000c500bbbbbbb2
+E: ID_SCSI_SERIAL=ZA1CCCCC
+E: ID_WWN=0x5000c500bbbbbbb2
+E: DEVNAME=/dev/sdc
+E: DEVLINKS=/dev/disk/by-id/scsi-35000c500bbbbbbb2
+A: dev=8:64\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=35163093168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0/host7/port-7:2/end_device-7:2/target7:0:2/7:0:2:0/block/sdc/sdc1
+N: sdc1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=65
+E: PARTN=1
+E: DEVNAME=/dev/sdc1
+A: dev=8:65\n
+A: partition=1\n
+A: ro=0\n
+A: size=35163093064\n
+A: start=64\n
+L: holders/dm-0=../../../../../../../../../../../../virtual/block/dm-0
+
+P: /devices/pci0000:00/0000:00:1c.0/0000:03:00.0/host7/scsi_host/host7
+E: SUBSYSTEM=scsi_host
+A: proc_name=mpt3sas\n
+L: device=../../../host7
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:01:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=nvme
+E: PCI_ID=15B7:5030
+E: PCI_SUBSYS_ID=15B7:5030
+E: PCI_SLOT_NAME=0000:01:00.0
+A: class=0x010802\n
+A: current_link_speed=16.0 GT/s PCIe\n
+A: current_link_width=4\n
+A: device=0x5030\n
+A: max_link_speed=16.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x5030\n
+A: subsystem_vendor=0x15b7\n
+A: vendor=0x15b7\n
+L: driver=../../../../bus/pci/drivers/nvme
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:01:00.0/nvme/nvme0
+E: SUBSYSTEM=nvme
+A: address=0000:01:00.0\n
+A: firmware_rev=620361WD\n
+A: model=WD_BLACK SN850X 2000GB\n
+A: serial=NV000\n
+A: state=live\n
+A: transport=pcie\n
+L: device=../../../0000:01:00.0
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:01:00.0/nvme/nvme0/block/nvme0n1
+N: nvme0n1
+S: disk/by-id/nvme-WD_BLACK_SN850X_2000GB_NV000
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=259
+E: MINOR=0
+E: DEVNAME=/dev/nvme0n1
+E: DEVLINKS=/dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_NV000
+A: dev=259:0\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=3907029168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:1d.0/0000:01:00.0/nvme/nvme0/block/nvme0n1/nvme0n1p1
+N: nvme0n1p1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=259
+E: MINOR=1
+E: PARTN=1
+E: DEVNAME=/dev/nvme0n1p1
+A: dev=259:1\n
+A: partition=1\n
+A: ro=0\n
+A: size=3907029104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:1d.1/0000:02:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=nvme
+E: PCI_ID=15B7:5030
+E: PCI_SUBSYS_ID=15B7:5030
+E: PCI_SLOT_NAME=0000:02:00.0
+A: class=0x010802\n
+A: current_link_speed=16.0 GT/s PCIe\n
+A: current_link_width=4\n
+A: device=0x5030\n
+A: max_link_speed=16.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x5030\n
+A: subsystem_vendor=0x15b7\n
+A: vendor=0x15b7\n
+L: driver=../../../../bus/pci/drivers/nvme
+
+P: /devices/pci0000:00/0000:00:1d.1/0000:02:00.0/nvme/nvme1
+E: SUBSYSTEM=nvme
+A: address=0000:02:00.0\n
+A: firmware_rev=620361WD\n
+A: model=WD_BLACK SN850X 2000GB\n
+A: serial=NV001\n
+A: state=live\n
+A: transport=pcie\n
+L: device=../../../0000:02:00.0
+
+P: /devices/pci0000:00/0000:00:1d.1/0000:02:00.0/nvme/nvme1/block/nvme1n1
+N: nvme1n1
+S: disk/by-id/nvme-WD_BLACK_SN850X_2000GB_NV001
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=259
+E: MINOR=2
+E: DEVNAME=/dev/nvme1n1
+E: DEVLINKS=/dev/disk/by-id/nvme-WD_BLACK_SN850X_2000GB_NV001
+A: dev=259:2\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=3907029168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:1d.1/0000:02:00.0/nvme/nvme1/block/nvme1n1/nvme1n1p1
+N: nvme1n1p1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=259
+E: MINOR=3
+E: PARTN=1
+E: DEVNAME=/dev/nvme1n1p1
+A: dev=259:3\n
+A: partition=1\n
+A: ro=0\n
+A: size=3907029104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:1d.2/0000:05:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=nvme
+E: PCI_ID=C0A9:5421
+E: PCI_SUBSYS_ID=C0A9:5421
+E: PCI_SLOT_NAME=0000:05:00.0
+A: class=0x010802\n
+A: current_link_speed=16.0 GT/s PCIe\n
+A: current_link_width=4\n
+A: device=0x5421\n
+A: max_link_speed=16.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x5421\n
+A: subsystem_vendor=0xc0a9\n
+A: vendor=0xc0a9\n
+L: driver=../../../../bus/pci/drivers/nvme
+
+P: /devices/pci0000:00/0000:00:1d.2/0000:05:00.0/nvme/nvme2
+E: SUBSYSTEM=nvme
+A: address=0000:05:00.0\n
+A: firmware_rev=P9CR40A\n
+A: model=CT4000P3PSSD8\n
+A: serial=NV002\n
+A: state=live\n
+A: transport=pcie\n
+L: device=../../../0000:05:00.0
+
+P: /devices/pci0000:00/0000:00:1d.2/0000:05:00.0/nvme/nvme2/block/nvme2n1
+N: nvme2n1
+S: disk/by-id/nvme-CT4000P3PSSD8_NV002
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=259
+E: MINOR=4
+E: DEVNAME=/dev/nvme2n1
+E: DEVLINKS=/dev/disk/by-id/nvme-CT4000P3PSSD8_NV002
+A: dev=259:4\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=7814037168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:1d.2/0000:05:00.0/nvme/nvme2/block/nvme2n1/nvme2n1p1
+N: nvme2n1p1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=259
+E: MINOR=5
+E: PARTN=1
+E: DEVNAME=/dev/nvme2n1p1
+A: dev=259:5\n
+A: partition=1\n
+A: ro=0\n
+A: size=7814037104\n
+A: start=64\n
+
+P: /devices/virtual/block/dm-0
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=254
+E: MINOR=0
+E: DM_NAME=md3p1
+A: dm/name=md3p1\n
+A: dm/uuid=CRYPT-LUKS2-aaaaaaaa00004000800000000000000003-md3p1\n
+A: removable=0\n
+A: ro=0\n
+A: size=100\n
+L: slaves/md3p1=../../md3p1
+
+P: /devices/virtual/block/loop0
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=7
+A: removable=0\n
+A: ro=0\n
+A: size=100\n
+
+P: /devices/virtual/block/md1p1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=9
+A: removable=0\n
+A: ro=0\n
+A: size=100\n
+
+P: /devices/virtual/block/mdb1p1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=9
+A: removable=0\n
+A: ro=0\n
+A: size=100\n

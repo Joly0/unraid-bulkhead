@@ -1,0 +1,6 @@
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  5 Reallocated_Sector_Ct   0x0033   200   200   140    Pre-fail  Always       -       0
+  9 Power_On_Hours          0x0032   061   061   000    Old_age   Always       -       23733
+194 Temperature_Celsius     0x0022   114   109   000    Old_age   Always       -       41
+197 Current_Pending_Sector  0x0032   200   200   000    Old_age   Always       -       0
+199 UDMA_CRC_Error_Count    0x0032   200   200   000    Old_age   Always       -       0

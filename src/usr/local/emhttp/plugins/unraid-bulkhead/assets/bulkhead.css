@@ -1,0 +1,49 @@
+/* Bulkhead. No fixed text or page colours: the pages sit on all four Unraid themes. Level colours are the only hues,
+ * tints are grey with alpha. */
+.bh-app {
+  --bh-line: rgba(128, 128, 128, .35);
+  --bh-tint: rgba(128, 128, 128, .12);
+  --bh-act: #e5484d;
+  --bh-watch: #f76b15;
+  --bh-info: #3b82f6;
+  --bh-ok: #30a46c;
+}
+.bh-app .bh-h { margin: 18px 0 6px; font-size: 1.05em; font-weight: 600; text-align: left; }
+.bh-hint { opacity: .8; font-size: .92em; margin: 4px 0 8px; line-height: 1.45; }
+.bh-now { opacity: 1; font-style: italic; }
+.bh-bar { display: flex; flex-wrap: wrap; gap: 18px; padding: 8px 12px; background: var(--bh-tint); border: 1px solid var(--bh-line); border-radius: 4px; }
+.bh-bar b { font-weight: 600; }
+.bh-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+.bh-card { flex: 1 1 150px; padding: 8px 12px; border: 1px solid var(--bh-line); border-radius: 6px; background: var(--bh-tint); }
+.bh-card-v { font-size: 1.4em; font-weight: 700; }
+.bh-card-l { font-size: .85em; opacity: .8; }
+.bh-card-s { font-size: .8em; opacity: .7; margin-top: 2px; }
+table.bh-table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+table.bh-table th, table.bh-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--bh-line); vertical-align: top; }
+table.bh-table th { font-weight: 600; }
+table.bh-table td.bh-num { white-space: nowrap; }
+table.bh-table input[type=text] { width: 7em; margin: 0; }
+.bh-small { display: block; font-size: .85em; opacity: .75; }
+ul.bh-assess { list-style: none; padding: 0; margin: 0; }
+ul.bh-assess li { padding: 6px 10px; margin: 0 0 6px; border-left: 4px solid var(--bh-line); background: var(--bh-tint); border-radius: 0 4px 4px 0; }
+.bh-badge { display: inline-block; min-width: 4.5em; font-weight: 700; font-size: .8em; text-transform: uppercase; }
+.bh-lvl-act { border-left-color: var(--bh-act) !important; } .bh-lvl-act .bh-badge, span.bh-lvl-act { color: var(--bh-act); }
+.bh-lvl-watch { border-left-color: var(--bh-watch) !important; } .bh-lvl-watch .bh-badge, span.bh-lvl-watch { color: var(--bh-watch); }
+.bh-lvl-info { border-left-color: var(--bh-info) !important; } .bh-lvl-info .bh-badge { color: var(--bh-info); }
+.bh-lvl-ok { border-left-color: var(--bh-ok) !important; } .bh-lvl-ok .bh-badge, span.bh-lvl-ok { color: var(--bh-ok); }
+p.bh-hint.bh-lvl-act { color: var(--bh-act); opacity: 1; }
+.bh-mode { font-weight: 600; }
+.bh-mode-enforce { color: var(--bh-act); }
+.bh-mode-observe { color: var(--bh-info); }
+.bh-btn { margin-right: 6px; }
+.bh-actions { margin-top: 12px; }
+table.bh-settings { width: 100%; max-width: 1100px; }
+table.bh-settings td { vertical-align: top; padding: 2px 8px; }
+table.bh-settings td:first-child { width: 260px; white-space: nowrap; }
+table.bh-settings input[type=text] { width: 22em; }
+table.bh-settings th.bh-h { padding-top: 16px; }
+.bh-pre { white-space: pre-wrap; padding: 8px; border: 1px solid var(--bh-line); background: var(--bh-tint); max-height: 480px; overflow: auto; font-size: .85em; }
+/* Unraid's table rules keep cells on one line and stretch selects: the hints must wrap inside the page */
+table.bh-settings { table-layout: fixed; }
+table.bh-settings td.bh-hint, table.bh-settings td:last-child { white-space: normal; overflow-wrap: anywhere; }
+table.bh-settings select { width: auto; min-width: 10em; max-width: 22em; }

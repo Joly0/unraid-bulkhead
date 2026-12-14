@@ -1,0 +1,38 @@
+Menu="Bulkhead:1"
+Title="Status"
+Tag="heartbeat"
+Markdown="false"
+---
+<?php
+require_once "$docroot/plugins/unraid-bulkhead/include/page.php";
+$d = bh_page_data();
+$bh_v = bh_asset_v();
+$m = $d['mem'];
+$view = ['running' => $d['running'], 'oomd' => $d['oomd'], 'cfg' => $d['cfg'], 'plan_age' => $d['plan_age'], 'assess' => $d['assess'],
+  'mem' => ['MemTotal' => $m['MemTotal'] ?? 0, 'MemAvailable' => $m['MemAvailable'] ?? 0, 'ARC' => $m['ARC'], 'ARC_reclaimable' => $m['ARC_reclaimable'],
+            'available' => $m['available'], 'Shmem' => $m['Shmem'] ?? 0, 'SwapTotal' => $m['SwapTotal'] ?? 0, 'SwapFree' => $m['SwapFree'] ?? 0],
+  'plan' => ['docker' => $d['plan']['docker'] ?? null, 'protect' => $d['plan']['protect'] ?? null,
+             'containers' => count($d['plan']['containers'] ?? []), 'plugins' => count($d['plan']['plugins'] ?? []),
+             'held' => count(array_filter(array_merge($d['plan']['containers'] ?? [], $d['plan']['plugins'] ?? []), fn($r) => $r['state'] === 'held'))]];
+?>
+<link rel="stylesheet" href="/plugins/unraid-bulkhead/assets/bulkhead.css?v=<?=$bh_v?>">
+<div id="bh-status" class="bh-app">
+  <div class="bh-bar" id="bh-status-bar"></div>
+  <h3 class="bh-h">Memory now</h3>
+  <div class="bh-cards" id="bh-status-mem"></div>
+  <h3 class="bh-h">Features</h3>
+  <table class="bh-table" id="bh-status-modes"><thead><tr><th>Feature</th><th>Mode</th><th>What it does now</th></tr></thead><tbody></tbody></table>
+  <h3 class="bh-h">Assessments</h3>
+  <p class="bh-hint">Each line says what Bulkhead found, why, and where the number comes from. Worst first.</p>
+  <ul class="bh-assess" id="bh-status-assess"></ul>
+  <h3 class="bh-h">Protected set</h3>
+  <p class="bh-hint">The processes that keep the server reachable: SSH, the web GUI (emhttpd, nginx, php-fpm), the Unraid API and the system log. In enforce, they share a reserve the kernel does not reclaim (memory.min); nginx's workers join their master; the php-fpm master is not moved, because its workers would be born in the group. Bulkhead's OOM killer never takes them; php-fpm and nginx workers are killable, judged together as one pool, and their master starts new ones.</p>
+  <table class="bh-table" id="bh-status-protect"><thead><tr><th>Process</th><th>Pid</th><th>RSS</th><th>cgroup</th><th>oom_score_adj</th><th>State</th></tr></thead><tbody></tbody></table>
+  <p class="bh-actions">
+    <button type="button" class="bh-btn" data-bh-control="restart" title="Stops the daemon, puts back every value it changed, and starts it again with the current settings.">Restart daemon</button>
+    <button type="button" class="bh-btn" data-bh-control="flush" title="The history lives in RAM (/var/lib/unraid-bulkhead) and is copied to the flash drive once an hour when it changed. This copies it now.">Copy history to flash now</button>
+  </p>
+  <p class="bh-hint" id="bh-status-note" role="status"></p>
+</div>
+<?=bh_embed('bh-data-status', $view)?>
+<script src="/plugins/unraid-bulkhead/assets/bulkhead.js?v=<?=$bh_v?>"></script>

@@ -1,0 +1,21 @@
+Menu="Bulkhead:3"
+Title="Kill log"
+Tag="crosshairs"
+Markdown="false"
+---
+<?php
+require_once "$docroot/plugins/unraid-bulkhead/include/page.php";
+$d = bh_page_data();
+$bh_v = bh_asset_v();
+$view = ['kills' => bh_kills(200), 'cfg' => $d['cfg'], 'oomd' => $d['oomd']];
+?>
+<link rel="stylesheet" href="/plugins/unraid-bulkhead/assets/bulkhead.css?v=<?=$bh_v?>">
+<div id="bh-kills" class="bh-app">
+  <p class="bh-hint">Every time available memory stayed under the threshold for the sustain time, the early OOM killer writes a line: <b>kill</b> (enforce: the process was ended), <b>would-kill</b> (observe: what enforce would have ended, at most one line a minute) or <b>no-victim</b> (no process outside the protected set was larger than the minimum: the memory is held by shared memory, a RAM disk or the kernel, which a kill cannot free). Each line keeps a snapshot of memory and the largest processes at that moment. Only the program name is recorded, never its arguments.</p>
+  <p class="bh-hint" id="bh-kills-thr"></p>
+  <table class="bh-table" id="bh-kills-table"><thead><tr><th>Time</th><th>Action</th><th>Process</th><th>Where</th><th>RSS</th><th>Available / threshold</th><th>Shmem</th><th>Snapshot</th></tr></thead><tbody></tbody></table>
+  <pre class="bh-pre" id="bh-kills-snap" hidden></pre>
+  <p class="bh-hint" id="bh-kills-note" role="status"></p>
+</div>
+<?=bh_embed('bh-data-kills', $view)?>
+<script src="/plugins/unraid-bulkhead/assets/bulkhead.js?v=<?=$bh_v?>"></script>

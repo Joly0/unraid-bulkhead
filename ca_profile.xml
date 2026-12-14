@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Bulkhead for Unraid keeps the server reachable when memory runs out: caps for Docker and plugin daemons, a reserve for SSH and the web GUI, and an early OOM killer. Every feature starts in observe. Support and questions: the GitHub issues of this repository.</Profile>
+  <Icon>https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main/icon.png</Icon>
+  <WebPage>https://github.com/luuvasara/unraid-bulkhead</WebPage>
+</CommunityApplications>

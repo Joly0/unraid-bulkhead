@@ -1,0 +1,122 @@
+#!/usr/bin/php -q
+<?php
+/* bulkheadd - the Bulkhead daemon: applies (or in observe mode only plans) the caps and the protection every
+ * SCAN_INTERVAL, samples memory every SAMPLE_INTERVAL into RAM, copies the history to the flash drive every
+ * FLASH_INTERVAL minutes, turns new lines of kills.csv into notifications, and keeps bulkhead-oomd running with the
+ * current settings. It holds bulkheadd.lock for its whole life: "running" means that lock is held.
+ * Stop: `bulkhead stop` (a flag file; SIGTERM too when PHP has pcntl); reload: `bulkhead reload` (a flag file). */
+$docroot = getenv('BH_DOCROOT') ?: '/usr/local/emhttp';
+require_once "$docroot/plugins/unraid-bulkhead/include/bulkhead.php";
+
+@mkdir(bh_run(), 0755, true);
+@mkdir(bh_state(), 0755, true);
+$lock = @fopen(bh_run('bulkheadd.lock'), 'ce');   // close-on-exec: bulkhead-oomd and notify never hold it
+if ($lock === false) { fwrite(STDERR, "bulkheadd: cannot open the lock file\n"); exit(1); }
+if (!flock($lock, LOCK_EX | LOCK_NB)) { fwrite(STDERR, "bulkheadd: already running\n"); exit(3); }
+bh_write_atomic(bh_run('bulkheadd.pid'), getmypid() . "\n");
+/* started from an SSH login (plugin install over SSH) the daemon would live in that session's cgroup and count as a
+   session process: it moves itself, and so the killer it starts, to the root cgroup where Unraid's services run */
+if (preg_match('/^0::(\S+)/m', (string)bh_read(bh_proc('self/cgroup'), 4096), $cgm) === 1 && $cgm[1] !== '/' && strncmp($cgm[1], '/bulkhead-', 10) !== 0 && strpos($cgm[1], '/docker') !== 0) {
+  [$cgok] = bh_write_sys(bh_cg('cgroup.procs'), (string)getmypid());
+  if ($cgok) bh_syslog("bulkheadd moved itself from a login session's cgroup to the root cgroup");
+}
+@unlink(bh_run('stop'));
+
+$stop = false; $reload = true;
+if (function_exists('pcntl_async_signals')) {
+  pcntl_async_signals(true);
+  pcntl_signal(SIGTERM, function () use (&$stop) { $stop = true; });
+  pcntl_signal(SIGINT, function () use (&$stop) { $stop = true; });
+  pcntl_signal(SIGHUP, function () use (&$reload) { $reload = true; });
+}
+
+/* an oomd left by a daemon that was killed: found by its executable, never by a name pattern */
+function bh_oomd_orphans(): array {
+  $exe = bh_p('/usr/local/sbin/bulkhead-oomd');
+  $o = [];
+  foreach (@scandir(bh_proc()) ?: [] as $d) if (ctype_digit($d) && @readlink(bh_proc("$d/exe")) === $exe) $o[] = (int)$d;
+  return $o;
+}
+
+$oomd = null; $oomdArgs = null; $oomdStarts = []; $oomdRetry = 0; $oomdThrottled = false;
+function bh_oomd_stop(&$oomd): void {
+  if (is_resource($oomd)) {
+    proc_terminate($oomd, 15);
+    for ($i = 0; $i < 30 && proc_get_status($oomd)['running']; $i++) usleep(100000);
+    if (proc_get_status($oomd)['running']) proc_terminate($oomd, 9);
+    proc_close($oomd);
+  }
+  $oomd = null;
+}
+
+foreach (bh_oomd_orphans() as $pid) { posix_kill($pid, 15); bh_log("stopped a bulkhead-oomd left running (pid $pid)"); }
+$seed = bh_seed();
+if ($seed !== '') bh_log($seed);
+[$cfg, $cfgErr] = bh_config();
+bh_log('started (' . implode(', ', array_map(fn($k) => "$k=" . $cfg[$k], ['DOCKER_CAP_MODE', 'CONTAINER_CAP_MODE', 'PLUGIN_CAP_MODE', 'PROTECT_MODE', 'OOM_MODE'])) . ')');
+
+$next = ['scan' => 0, 'sample' => 0, 'kills' => 0, 'flush' => time() + 600, 'trim' => time() + 300];
+$plan = [];
+$lastSummary = '';
+while (!$stop) {
+  if (is_file(bh_run('stop'))) { @unlink(bh_run('stop')); break; }
+  if (is_file(bh_run('reload'))) { @unlink(bh_run('reload')); $reload = true; }
+  $now = time();
+  if ($reload) {
+    [$cfg, $cfgErr] = bh_config();
+    foreach ($cfgErr as $e) bh_log("setting: $e");
+    $reload = false;
+    $next['scan'] = 0;
+  }
+  /* the killer: running with the current settings, or stopped when off */
+  $want = $cfg['OOM_MODE'] === 'off' ? null : bh_oomd_args($cfg);
+  if ($want !== $oomdArgs) {   // new settings: stop the old killer; changed settings get a fresh start budget
+    bh_oomd_stop($oomd);
+    $oomdArgs = $want; $oomdStarts = []; $oomdRetry = 0; $oomdThrottled = false;
+  }
+  if ($oomd !== null && !proc_get_status($oomd)['running']) {
+    bh_log('bulkhead-oomd ended (exit ' . proc_get_status($oomd)['exitcode'] . ')');
+    bh_oomd_stop($oomd);
+  }
+  if ($want !== null && $oomd === null && $now >= $oomdRetry) {
+    $oomdStarts = array_values(array_filter($oomdStarts, fn($t) => $t > $now - 300));
+    if (count($oomdStarts) < 5) {
+      $oomd = proc_open($want, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', bh_p('/var/log/bulkhead.log'), 'a']], $pipes);
+      $oomdStarts[] = $now; $oomdThrottled = false;
+      if (!is_resource($oomd)) { $oomd = null; $oomdRetry = $now + 30; bh_log('cannot start bulkhead-oomd; next try in 30 s'); }
+    } else {
+      $oomdRetry = min($oomdStarts) + 300;   // when the oldest start leaves the 5-minute window
+      if (!$oomdThrottled) bh_log('bulkhead-oomd ended 5 times in 5 minutes; next try at ' . date('H:i:s', $oomdRetry) . ' or when the settings change');
+      $oomdThrottled = true;
+    }
+  }
+  if ($now >= $next['scan']) {
+    $procs = bh_procs();
+    $plan = bh_apply($cfg, bh_caps(), $procs);
+    $summary = json_encode([$plan['docker']['state'] ?? '', array_column($plan['containers'], 'state', 'name'), array_column($plan['plugins'], 'state', 'name'), $plan['protect']['mode'] ?? '']);
+    if ($summary !== $lastSummary) { bh_log('plan: docker ' . ($plan['docker']['state'] ?? '-') . ', ' . count($plan['containers']) . ' containers, ' . count($plan['plugins']) . ' plugins, ' . count($plan['protect']['procs'] ?? []) . ' protected processes'); $lastSummary = $summary; }
+    $next['scan'] = $now + (int)$cfg['SCAN_INTERVAL'];
+    if ($now >= $next['sample']) { bh_sample($cfg, $plan, $procs); $next['sample'] = $now + (int)$cfg['SAMPLE_INTERVAL']; }
+  } elseif ($now >= $next['sample']) {
+    bh_sample($cfg, $plan);
+    $next['sample'] = $now + (int)$cfg['SAMPLE_INTERVAL'];
+  }
+  if ($now >= $next['kills']) {
+    $sent = bh_notify_kills($cfg);
+    /* a new kill reaches the flash drive soon, at most one extra copy per 5 minutes */
+    if ($sent && $now - (int)@filemtime(bh_flash('diag/bulkhead-diag.tar.gz')) >= 300) bh_flush();
+    $next['kills'] = $now + 5;
+  }
+  if ($now >= $next['trim']) { bh_trim(); $next['trim'] = $now + 3600; }
+  if ($now >= $next['flush']) {
+    [$ok, $msg] = bh_flush();
+    if (!$ok && $msg !== 'unchanged since the last copy') bh_log("flash copy: $msg");
+    $next['flush'] = $now + 60 * (int)$cfg['FLASH_INTERVAL'];
+  }
+  sleep(1);
+}
+bh_oomd_stop($oomd);
+[$ok, $msg] = bh_flush();
+bh_log('stopped' . ($ok ? "; $msg" : ''));
+@unlink(bh_run('bulkheadd.pid'));
+exit(0);

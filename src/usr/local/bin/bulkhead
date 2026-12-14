@@ -1,0 +1,109 @@
+#!/usr/bin/php -q
+<?php
+/* bulkhead - control and inspect Bulkhead.
+ *   bulkhead start | stop | restart | status    the daemon (stop also puts back every value Bulkhead changed)
+ *   bulkhead reload                              read the settings again and apply them now
+ *   bulkhead restore                             put back every value Bulkhead changed (the daemon must be stopped)
+ *   bulkhead flush                               copy the history to the flash drive now
+ *   bulkhead plan | assess                       the last plan (JSON) / the assessments (text) */
+$docroot = getenv('BH_DOCROOT') ?: '/usr/local/emhttp';
+require_once "$docroot/plugins/unraid-bulkhead/include/bulkhead.php";
+
+function bh_lock_held(): ?bool {
+  @mkdir(bh_run(), 0755, true);
+  $h = @fopen(bh_run('bulkheadd.lock'), 'ce');
+  if ($h === false) return null;
+  $free = flock($h, LOCK_EX | LOCK_NB);
+  if ($free) flock($h, LOCK_UN);
+  fclose($h);
+  return !$free;
+}
+
+/* the daemon's pid, only when the pid file names a live bulkheadd */
+function bh_daemon_pid(): ?int {
+  $pid = (int)trim((string)bh_read(bh_run('bulkheadd.pid'), 32));
+  if ($pid <= 1) return null;
+  /* argv[1] exactly as bh_start runs it: a word search would also take a reused pid whose arguments only mention it */
+  $argv = explode("\0", (string)bh_read(bh_proc("$pid/cmdline"), 4096));
+  return ($argv[1] ?? null) === bh_p('/usr/local/sbin/bulkheadd') ? $pid : null;
+}
+
+function bh_start(): int {
+  if (bh_lock_held()) { echo "bulkhead is already running\n"; return 0; }
+  $d = bh_p('/usr/local/sbin/bulkheadd');
+  /* setsid -f forks and returns at once: the daemon is no child of this process, which then never waits for it */
+  $p = proc_open(['setsid', '-f', PHP_BINARY, $d], [0 => ['file', '/dev/null', 'r'], 1 => ['file', bh_p('/var/log/bulkhead.log'), 'a'], 2 => ['file', bh_p('/var/log/bulkhead.log'), 'a']], $pipes);
+  if (!is_resource($p) || proc_close($p) !== 0) { echo "bulkhead: cannot start $d\n"; return 1; }
+  for ($i = 0; $i < 30; $i++) {
+    usleep(100000);
+    if (bh_lock_held()) { echo "bulkhead started\n"; return 0; }
+  }
+  echo "bulkhead failed to start: see /var/log/bulkhead.log\n";
+  return 1;
+}
+
+function bh_stop(): int {
+  if (bh_lock_held()) {
+    /* the daemon looks for this file every second; no signal, because without PHP's pcntl a signal would end it
+       before it puts anything back or copies its history */
+    touch(bh_run('stop'));
+    for ($i = 0; $i < 150 && bh_lock_held(); $i++) usleep(100000);
+    if (bh_lock_held()) {
+      $pid = bh_daemon_pid();
+      if ($pid !== null) { posix_kill($pid, 9); usleep(500000); }
+      if (bh_lock_held()) { echo "bulkhead is still running after 15 s; nothing was put back\n"; return 1; }
+    }
+  }
+  @unlink(bh_run('stop'));
+  /* hold the daemon's lock while putting things back, so a start in between cannot apply at the same time */
+  $h = @fopen(bh_run('bulkheadd.lock'), 'ce');
+  if ($h === false || !flock($h, LOCK_EX | LOCK_NB)) { echo "bulkhead: could not take the lock; nothing was put back\n"; return 1; }
+  $exe = bh_p('/usr/local/sbin/bulkhead-oomd');
+  foreach (@scandir(bh_proc()) ?: [] as $d) if (ctype_digit($d) && @readlink(bh_proc("$d/exe")) === $exe) posix_kill((int)$d, 15);
+  $done = bh_restore_all();
+  flock($h, LOCK_UN); fclose($h);
+  echo "bulkhead stopped" . ($done ? '; put back: ' . implode('; ', $done) : '; nothing to put back') . "\n";
+  return 0;
+}
+
+$cmd = $argv[1] ?? 'status';
+switch ($cmd) {
+  case 'start': exit(bh_start());
+  case 'stop': exit(bh_stop());
+  case 'restart': $r = bh_stop(); exit($r === 0 ? bh_start() : $r);
+  case 'reload':
+  case 'apply':
+    if (!bh_lock_held()) { echo "bulkhead is not running\n"; exit(1); }
+    touch(bh_run('reload'));
+    echo "bulkhead: settings are applied within a second\n";
+    exit(0);
+  case 'restore':
+    $h = @fopen(bh_run('bulkheadd.lock'), 'ce');
+    if ($h === false || !flock($h, LOCK_EX | LOCK_NB)) { echo "bulkhead is running: use 'bulkhead stop', which also restores\n"; exit(1); }
+    $done = bh_restore_all();
+    echo $done ? implode("\n", $done) . "\n" : "nothing to put back\n";
+    exit(0);
+  case 'flush':
+    [$ok, $msg] = bh_flush(true);
+    echo "$msg\n";
+    exit($ok ? 0 : 1);
+  case 'plan':
+    echo (string)bh_read(bh_state('plan.json'), 16000000);
+    exit(0);
+  case 'assess':
+    [$cfg, $err] = bh_config();
+    foreach (bh_assessments($cfg, bh_read_json(bh_state('plan.json')) ?? [], $err) as $a) echo strtoupper($a['lvl']) . ': ' . $a['text'] . "\n";
+    exit(0);
+  case 'status':
+    $run = bh_lock_held();
+    $os = bh_oomd_status();
+    [$cfg] = bh_config();
+    echo 'bulkheadd: ' . ($run ? 'running' : 'not running') . "\n";
+    $age = isset($os['epoch']) ? time() - (int)$os['epoch'] : null;
+    echo 'bulkhead-oomd: ' . ($cfg['OOM_MODE'] === 'off' ? 'off' : (($age !== null && $age < 30 && $run) ? $os['mode'] . ', available ' . bh_fmt((int)$os['available_kB'] * 1024) . ', threshold ' . bh_fmt((int)$os['threshold_kB'] * 1024) : 'not running')) . "\n";
+    foreach (['DOCKER_CAP_MODE', 'CONTAINER_CAP_MODE', 'PLUGIN_CAP_MODE', 'PROTECT_MODE', 'OOM_MODE'] as $k) echo "$k={$cfg[$k]}\n";
+    exit($run ? 0 : 3);
+  default:
+    fwrite(STDERR, "usage: bulkhead start|stop|restart|status|reload|restore|flush|plan|assess\n");
+    exit(2);
+}

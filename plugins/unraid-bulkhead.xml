@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Plugin>
+  <Name>Bulkhead</Name>
+  <PluginURL>https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main/unraid-bulkhead.plg</PluginURL>
+  <Support>https://github.com/luuvasara/unraid-bulkhead/issues</Support>
+  <Project>https://github.com/luuvasara/unraid-bulkhead</Project>
+  <Icon>https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main/icon.png</Icon>
+  <Category>Tools:System</Category>
+  <MinVer>7.3.6</MinVer>
+  <License>GPL-2.0</License>
+  <ReadMe>https://github.com/luuvasara/unraid-bulkhead#readme</ReadMe>
+  <ExtraSearchTerms>memory oom out-of-memory cgroup docker cap reserve ssh freeze earlyoom</ExtraSearchTerms>
+  <Overview>Keeps the server reachable when memory runs out. Named after a ship's bulkheads, which keep one leak from sinking the whole ship.
+
+- Docker cap: one memory cap on all containers together.
+- Container and plugin caps, with suggestions from the observed peaks.
+- Protection: SSH, the web GUI, the Unraid API and the system log share a memory reserve.
+- Early OOM killer: ends the largest process outside the protected set before the server stalls.
+- History: a memory timeline and assessments of what grows.
+
+Every feature starts in observe: it shows what it would do and changes nothing until you switch it to enforce. Stopping or removing the plugin puts back every value it changed.</Overview>
+  <Screenshot>https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main/docs/screenshots/status-dark.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main/docs/screenshots/settings-light.png</Screenshot>
+</Plugin>

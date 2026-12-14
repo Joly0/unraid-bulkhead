@@ -1,0 +1,31 @@
+Menu="Bulkhead:2"
+Title="Caps"
+Tag="tachometer"
+Markdown="false"
+---
+<?php
+require_once "$docroot/plugins/unraid-bulkhead/include/page.php";
+$d = bh_page_data();
+$bh_v = bh_asset_v();
+$view = ['cfg' => $d['cfg'], 'rec' => $d['rec'], 'caps' => $d['caps'], 'docker' => $d['plan']['docker'] ?? null, 'MemTotal' => $d['mem']['MemTotal'] ?? 0];
+?>
+<link rel="stylesheet" href="/plugins/unraid-bulkhead/assets/bulkhead.css?v=<?=$bh_v?>">
+<div id="bh-caps" class="bh-app">
+  <p class="bh-hint">A cap is the most memory a group may use (cgroup memory.max). When a group reaches its cap, the kernel reclaims and then kills inside that group only: the rest of the server keeps running. Bulkhead never writes a cap below what the group uses at that moment; it shows "held" instead.
+  Suggestions are the peak Bulkhead has seen times the factor on the Settings tab (<span id="bh-caps-factor"></span>), rounded up to 64 MiB. Under 24 hours of observation they are marked "too little data": a weekly job (backup, scan, library refresh) may not have run yet.</p>
+  <h3 class="bh-h">Docker as a whole</h3>
+  <table class="bh-table" id="bh-caps-docker"><thead><tr><th>Uses now</th><th>Peak seen (observed)</th><th>Peak since Docker started</th><th>Cap in force</th><th>Cap setting</th><th>State</th><th>Suggestion</th></tr></thead><tbody></tbody></table>
+  <h3 class="bh-h">Containers</h3>
+  <p class="bh-hint">Containers with a limit in their own template (Extra Parameters --memory=...) are left as they are. An empty cap field means the default from the Settings tab (<span id="bh-caps-cdef"></span>).</p>
+  <table class="bh-table" id="bh-caps-containers"><thead><tr><th>Container</th><th>Uses now</th><th>Peak seen (observed)</th><th>Peak since start</th><th>Would-be / cap</th><th>State</th><th>Suggestion</th><th>Your cap</th></tr></thead><tbody></tbody></table>
+  <h3 class="bh-h">Plugin daemons</h3>
+  <p class="bh-hint">Processes found to belong to a plugin: by their path under /usr/local/emhttp/plugins/&lt;plugin&gt;/, by the files of the plugin's package, or by your patterns (Settings). Only processes in the host's root group count; containers, VMs, SSH sessions and the protected set are never moved. Usage here is the sum of the processes' RSS.</p>
+  <table class="bh-table" id="bh-caps-plugins"><thead><tr><th>Plugin</th><th>Processes</th><th>Uses now (RSS)</th><th>Peak seen (observed)</th><th>Would-be / cap</th><th>State</th><th>Suggestion</th><th>Your cap</th></tr></thead><tbody></tbody></table>
+  <p class="bh-actions">
+    <button type="button" class="bh-btn" id="bh-caps-use-all" title="Fills every empty cap field with its suggestion. Nothing is saved until you press Save caps.">Fill in suggestions</button>
+    <button type="button" class="bh-btn" id="bh-caps-save" title="Saves the caps to /boot/config/plugins/unraid-bulkhead/caps.json. They take effect only where the mode is enforce.">Save caps</button>
+  </p>
+  <p class="bh-hint" id="bh-caps-note" role="status"></p>
+</div>
+<?=bh_embed('bh-data-caps', $view)?>
+<script src="/plugins/unraid-bulkhead/assets/bulkhead.js?v=<?=$bh_v?>"></script>

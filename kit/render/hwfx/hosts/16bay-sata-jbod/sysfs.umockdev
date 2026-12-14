@@ -1,0 +1,1281 @@
+P: /devices/pci0000:00/0000:00:01.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=8086:A70D
+E: PCI_SUBSYS_ID=8086:7270
+E: PCI_SLOT_NAME=0000:00:01.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=8\n
+A: device=0xa70d\n
+A: max_link_speed=32.0 GT/s PCIe\n
+A: max_link_width=16\n
+A: subsystem_device=0x7270\n
+A: subsystem_vendor=0x8086\n
+A: vendor=0x8086\n
+L: driver=../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=1B21:2824
+E: PCI_SUBSYS_ID=0000:0000
+E: PCI_SLOT_NAME=0000:01:00.0
+A: aer_dev_correctable=TOTAL_ERR_COR 0\n
+A: aer_dev_fatal=TOTAL_ERR_FATAL 0\n
+A: aer_dev_nonfatal=TOTAL_ERR_NONFATAL 0\n
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=8\n
+A: device=0x2824\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=8\n
+A: subsystem_device=0x0000\n
+A: subsystem_vendor=0x0000\n
+A: vendor=0x1b21\n
+L: driver=../../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=1B21:2824
+E: PCI_SUBSYS_ID=0000:0000
+E: PCI_SLOT_NAME=0000:02:00.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x2824\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x0000\n
+A: subsystem_vendor=0x0000\n
+A: vendor=0x1b21\n
+L: driver=../../../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=ahci
+E: PCI_ID=1B21:1164
+E: PCI_SUBSYS_ID=1BAA:C021
+E: PCI_SLOT_NAME=0000:03:00.0
+A: aer_dev_correctable=TOTAL_ERR_COR 0\n
+A: aer_dev_fatal=TOTAL_ERR_FATAL 0\n
+A: aer_dev_nonfatal=TOTAL_ERR_NONFATAL 0\n
+A: class=0x010601\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x1164\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=2\n
+A: subsystem_device=0xc021\n
+A: subsystem_vendor=0x1baa\n
+A: vendor=0x1b21\n
+L: driver=../../../../../../bus/pci/drivers/ahci
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/ata_port/ata21
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=1\n
+L: device=../../../ata21
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/host21
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/host21/scsi_host/host21
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host21
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/host21/target21:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/host21/target21:0:0/21:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD20EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423130463546333337
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/host21/target21:0:0/21:0:0:0/block/sdi
+N: sdi
+S: disk/by-id/ata-WDC_WD20EFPX_EXJB10F5F337
+S: disk/by-path/pci-0000:03:00.0-ata-1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=144
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD20EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD20EFPX_EXJB10F5F337
+E: ID_SERIAL_SHORT=EXJB10F5F337
+E: DEVNAME=/dev/sdi
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD20EFPX_EXJB10F5F337 /dev/disk/by-path/pci-0000:03:00.0-ata-1
+A: dev=8:144\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=3907029168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/host21/target21:0:0/21:0:0:0/block/sdi/sdi1
+N: sdi1
+S: disk/by-id/ata-WDC_WD20EFPX_EXJB10F5F337-part1
+S: disk/by-path/pci-0000:03:00.0-ata-1-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=145
+E: PARTN=1
+E: DEVNAME=/dev/sdi1
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD20EFPX_EXJB10F5F337-part1 /dev/disk/by-path/pci-0000:03:00.0-ata-1-part1
+A: dev=8:145\n
+A: partition=1\n
+A: ro=0\n
+A: size=3907029104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/link21/ata_link/link21
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link21
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata21/link21/dev21.0/ata_device/dev21.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev21.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/ata_port/ata22
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=2\n
+L: device=../../../ata22
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/host22
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/host22/scsi_host/host22
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host22
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/host22/target22:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/host22/target22:0:0/22:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD20EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423039314537444136
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/host22/target22:0:0/22:0:0:0/block/sdl
+N: sdl
+S: disk/by-id/ata-WDC_WD20EFPX_EXJB091E7DA6
+S: disk/by-path/pci-0000:03:00.0-ata-2
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=128
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD20EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD20EFPX_EXJB091E7DA6
+E: ID_SERIAL_SHORT=EXJB091E7DA6
+E: DEVNAME=/dev/sdl
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD20EFPX_EXJB091E7DA6 /dev/disk/by-path/pci-0000:03:00.0-ata-2
+A: dev=8:128\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=3907029168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/host22/target22:0:0/22:0:0:0/block/sdl/sdl1
+N: sdl1
+S: disk/by-id/ata-WDC_WD20EFPX_EXJB091E7DA6-part1
+S: disk/by-path/pci-0000:03:00.0-ata-2-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=129
+E: PARTN=1
+E: DEVNAME=/dev/sdl1
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD20EFPX_EXJB091E7DA6-part1 /dev/disk/by-path/pci-0000:03:00.0-ata-2-part1
+A: dev=8:129\n
+A: partition=1\n
+A: ro=0\n
+A: size=3907029104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/link22/ata_link/link22
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link22
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata22/link22/dev22.0/ata_device/dev22.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev22.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/ata_port/ata23
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=3\n
+L: device=../../../ata23
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/host23
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/host23/scsi_host/host23
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host23
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/host23/target23:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/host23/target23:0:0/23:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=ST4000VN006\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423038434534423142
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/host23/target23:0:0/23:0:0:0/block/sdm
+N: sdm
+S: disk/by-id/ata-ST4000VN006_EXJB08CE4B1B
+S: disk/by-path/pci-0000:03:00.0-ata-3
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=112
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=ST4000VN006
+E: ID_REVISION=0001
+E: ID_SERIAL=ST4000VN006_EXJB08CE4B1B
+E: ID_SERIAL_SHORT=EXJB08CE4B1B
+E: DEVNAME=/dev/sdm
+E: DEVLINKS=/dev/disk/by-id/ata-ST4000VN006_EXJB08CE4B1B /dev/disk/by-path/pci-0000:03:00.0-ata-3
+A: dev=8:112\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=7814037168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/host23/target23:0:0/23:0:0:0/block/sdm/sdm1
+N: sdm1
+S: disk/by-id/ata-ST4000VN006_EXJB08CE4B1B-part1
+S: disk/by-path/pci-0000:03:00.0-ata-3-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=113
+E: PARTN=1
+E: DEVNAME=/dev/sdm1
+E: DEVLINKS=/dev/disk/by-id/ata-ST4000VN006_EXJB08CE4B1B-part1 /dev/disk/by-path/pci-0000:03:00.0-ata-3-part1
+A: dev=8:113\n
+A: partition=1\n
+A: ro=0\n
+A: size=7814037064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/link23/ata_link/link23
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link23
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata23/link23/dev23.0/ata_device/dev23.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev23.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/ata_port/ata24
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=4\n
+L: device=../../../ata24
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/host24
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/host24/scsi_host/host24
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host24
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/host24/target24:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/host24/target24:0:0/24:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD80EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423037393430463134
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/host24/target24:0:0/24:0:0:0/block/sdn
+N: sdn
+S: disk/by-id/ata-WDC_WD80EFPX_EXJB07940F14
+S: disk/by-path/pci-0000:03:00.0-ata-4
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=96
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD80EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD80EFPX_EXJB07940F14
+E: ID_SERIAL_SHORT=EXJB07940F14
+E: DEVNAME=/dev/sdn
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD80EFPX_EXJB07940F14 /dev/disk/by-path/pci-0000:03:00.0-ata-4
+A: dev=8:96\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=15628053168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/host24/target24:0:0/24:0:0:0/block/sdn/sdn1
+N: sdn1
+S: disk/by-id/ata-WDC_WD80EFPX_EXJB07940F14-part1
+S: disk/by-path/pci-0000:03:00.0-ata-4-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=97
+E: PARTN=1
+E: DEVNAME=/dev/sdn1
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD80EFPX_EXJB07940F14-part1 /dev/disk/by-path/pci-0000:03:00.0-ata-4-part1
+A: dev=8:97\n
+A: partition=1\n
+A: ro=0\n
+A: size=15628053064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/link24/ata_link/link24
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link24
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0/0000:03:00.0/ata24/link24/dev24.0/ata_device/dev24.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev24.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=1B21:2824
+E: PCI_SUBSYS_ID=0000:0000
+E: PCI_SLOT_NAME=0000:02:04.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x2824\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x0000\n
+A: subsystem_vendor=0x0000\n
+A: vendor=0x1b21\n
+L: driver=../../../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=ahci
+E: PCI_ID=1B21:1164
+E: PCI_SUBSYS_ID=1BAA:C021
+E: PCI_SLOT_NAME=0000:04:00.0
+A: aer_dev_correctable=TOTAL_ERR_COR 0\n
+A: aer_dev_fatal=TOTAL_ERR_FATAL 0\n
+A: aer_dev_nonfatal=TOTAL_ERR_NONFATAL 0\n
+A: class=0x010601\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x1164\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=2\n
+A: subsystem_device=0xc021\n
+A: subsystem_vendor=0x1baa\n
+A: vendor=0x1b21\n
+L: driver=../../../../../../bus/pci/drivers/ahci
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/ata_port/ata27
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=3\n
+L: device=../../../ata27
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/host27
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/host27/scsi_host/host27
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host27
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/host27/target27:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/host27/target27:0:0/27:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WDS500G1R0A-\n
+A: rev=M3CR046\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423132434442464236
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/host27/target27:0:0/27:0:0:0/block/sdg
+N: sdg
+S: disk/by-id/ata-WDC_WDS500G1R0A-68A4W0_EXJB12CDBFB6
+S: disk/by-path/pci-0000:04:00.0-ata-3
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=176
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WDS500G1R0A-68A4W0
+E: ID_REVISION=M3CR046
+E: ID_SERIAL=WDC_WDS500G1R0A-68A4W0_EXJB12CDBFB6
+E: ID_SERIAL_SHORT=EXJB12CDBFB6
+E: DEVNAME=/dev/sdg
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WDS500G1R0A-68A4W0_EXJB12CDBFB6 /dev/disk/by-path/pci-0000:04:00.0-ata-3
+A: dev=8:176\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=976773168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/host27/target27:0:0/27:0:0:0/block/sdg/sdg1
+N: sdg1
+S: disk/by-id/ata-WDC_WDS500G1R0A-68A4W0_EXJB12CDBFB6-part1
+S: disk/by-path/pci-0000:04:00.0-ata-3-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=177
+E: PARTN=1
+E: DEVNAME=/dev/sdg1
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WDS500G1R0A-68A4W0_EXJB12CDBFB6-part1 /dev/disk/by-path/pci-0000:04:00.0-ata-3-part1
+A: dev=8:177\n
+A: partition=1\n
+A: ro=0\n
+A: size=976773104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/link27/ata_link/link27
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link27
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata27/link27/dev27.0/ata_device/dev27.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev27.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/ata_port/ata28
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=4\n
+L: device=../../../ata28
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/host28
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/host28/scsi_host/host28
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host28
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/host28/target28:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/host28/target28:0:0/28:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=CT500MX500SSD1\n
+A: rev=M3CR046\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423131354631434345
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/host28/target28:0:0/28:0:0:0/block/sdh
+N: sdh
+S: disk/by-id/ata-CT500MX500SSD1_EXJB115F1CCE
+S: disk/by-path/pci-0000:04:00.0-ata-4
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=160
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=CT500MX500SSD1
+E: ID_REVISION=M3CR046
+E: ID_SERIAL=CT500MX500SSD1_EXJB115F1CCE
+E: ID_SERIAL_SHORT=EXJB115F1CCE
+E: DEVNAME=/dev/sdh
+E: DEVLINKS=/dev/disk/by-id/ata-CT500MX500SSD1_EXJB115F1CCE /dev/disk/by-path/pci-0000:04:00.0-ata-4
+A: dev=8:160\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=512\n
+A: queue/rotational=0\n
+A: removable=0\n
+A: ro=0\n
+A: size=976773168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/host28/target28:0:0/28:0:0:0/block/sdh/sdh1
+N: sdh1
+S: disk/by-id/ata-CT500MX500SSD1_EXJB115F1CCE-part1
+S: disk/by-path/pci-0000:04:00.0-ata-4-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=161
+E: PARTN=1
+E: DEVNAME=/dev/sdh1
+E: DEVLINKS=/dev/disk/by-id/ata-CT500MX500SSD1_EXJB115F1CCE-part1 /dev/disk/by-path/pci-0000:04:00.0-ata-4-part1
+A: dev=8:161\n
+A: partition=1\n
+A: ro=0\n
+A: size=976773104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/link28/ata_link/link28
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link28
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0/0000:04:00.0/ata28/link28/dev28.0/ata_device/dev28.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev28.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=1B21:2824
+E: PCI_SUBSYS_ID=0000:0000
+E: PCI_SLOT_NAME=0000:02:08.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x2824\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x0000\n
+A: subsystem_vendor=0x0000\n
+A: vendor=0x1b21\n
+L: driver=../../../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=ahci
+E: PCI_ID=1B21:1164
+E: PCI_SUBSYS_ID=1BAA:C021
+E: PCI_SLOT_NAME=0000:05:00.0
+A: aer_dev_correctable=TOTAL_ERR_COR 0\n
+A: aer_dev_fatal=TOTAL_ERR_FATAL 0\n
+A: aer_dev_nonfatal=TOTAL_ERR_NONFATAL 0\n
+A: class=0x010601\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x1164\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=2\n
+A: subsystem_device=0xc021\n
+A: subsystem_vendor=0x1baa\n
+A: vendor=0x1b21\n
+L: driver=../../../../../../bus/pci/drivers/ahci
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/ata_port/ata29
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=1\n
+L: device=../../../ata29
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/host29
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/host29/scsi_host/host29
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host29
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/host29/target29:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/host29/target29:0:0/29:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=TOSHIBA HDWG760\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423033334637323639
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/host29/target29:0:0/29:0:0:0/block/sde
+N: sde
+S: disk/by-id/ata-TOSHIBA_HDWG760_EXJB033F7269
+S: disk/by-path/pci-0000:05:00.0-ata-1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=32
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=TOSHIBA_HDWG760
+E: ID_REVISION=0001
+E: ID_SERIAL=TOSHIBA_HDWG760_EXJB033F7269
+E: ID_SERIAL_SHORT=EXJB033F7269
+E: DEVNAME=/dev/sde
+E: DEVLINKS=/dev/disk/by-id/ata-TOSHIBA_HDWG760_EXJB033F7269 /dev/disk/by-path/pci-0000:05:00.0-ata-1
+A: dev=8:32\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=11721045168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/host29/target29:0:0/29:0:0:0/block/sde/sde1
+N: sde1
+S: disk/by-id/ata-TOSHIBA_HDWG760_EXJB033F7269-part1
+S: disk/by-path/pci-0000:05:00.0-ata-1-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=33
+E: PARTN=1
+E: DEVNAME=/dev/sde1
+E: DEVLINKS=/dev/disk/by-id/ata-TOSHIBA_HDWG760_EXJB033F7269-part1 /dev/disk/by-path/pci-0000:05:00.0-ata-1-part1
+A: dev=8:33\n
+A: partition=1\n
+A: ro=0\n
+A: size=11721045064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/link29/ata_link/link29
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link29
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata29/link29/dev29.0/ata_device/dev29.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev29.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/ata_port/ata31
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=3\n
+L: device=../../../ata31
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/host31
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/host31/scsi_host/host31
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host31
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/host31/target31:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/host31/target31:0:0/31:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=ST4000VN006\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423032433834443237
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/host31/target31:0:0/31:0:0:0/block/sdj
+N: sdj
+S: disk/by-id/ata-ST4000VN006_EXJB02C84D27
+S: disk/by-path/pci-0000:05:00.0-ata-3
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=16
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=ST4000VN006
+E: ID_REVISION=0001
+E: ID_SERIAL=ST4000VN006_EXJB02C84D27
+E: ID_SERIAL_SHORT=EXJB02C84D27
+E: DEVNAME=/dev/sdj
+E: DEVLINKS=/dev/disk/by-id/ata-ST4000VN006_EXJB02C84D27 /dev/disk/by-path/pci-0000:05:00.0-ata-3
+A: dev=8:16\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=7814037168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/host31/target31:0:0/31:0:0:0/block/sdj/sdj1
+N: sdj1
+S: disk/by-id/ata-ST4000VN006_EXJB02C84D27-part1
+S: disk/by-path/pci-0000:05:00.0-ata-3-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=17
+E: PARTN=1
+E: DEVNAME=/dev/sdj1
+E: DEVLINKS=/dev/disk/by-id/ata-ST4000VN006_EXJB02C84D27-part1 /dev/disk/by-path/pci-0000:05:00.0-ata-3-part1
+A: dev=8:17\n
+A: partition=1\n
+A: ro=0\n
+A: size=7814037064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/link31/ata_link/link31
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link31
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata31/link31/dev31.0/ata_device/dev31.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev31.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/ata_port/ata32
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=4\n
+L: device=../../../ata32
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/host32
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/host32/scsi_host/host32
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host32
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/host32/target32:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/host32/target32:0:0/32:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD40EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423031463143373441
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/host32/target32:0:0/32:0:0:0/block/sdk
+N: sdk
+S: disk/by-id/ata-WDC_WD40EFPX_EXJB01F1C74A
+S: disk/by-path/pci-0000:05:00.0-ata-4
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=0
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD40EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD40EFPX_EXJB01F1C74A
+E: ID_SERIAL_SHORT=EXJB01F1C74A
+E: DEVNAME=/dev/sdk
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD40EFPX_EXJB01F1C74A /dev/disk/by-path/pci-0000:05:00.0-ata-4
+A: dev=8:0\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=7814037168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/link32/ata_link/link32
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link32
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:08.0/0000:05:00.0/ata32/link32/dev32.0/ata_device/dev32.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev32.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=1B21:2824
+E: PCI_SUBSYS_ID=0000:0000
+E: PCI_SLOT_NAME=0000:02:0c.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x2824\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x0000\n
+A: subsystem_vendor=0x0000\n
+A: vendor=0x1b21\n
+L: driver=../../../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=ahci
+E: PCI_ID=1B21:1164
+E: PCI_SUBSYS_ID=1BAA:C021
+E: PCI_SLOT_NAME=0000:06:00.0
+A: aer_dev_correctable=TOTAL_ERR_COR 0\n
+A: aer_dev_fatal=TOTAL_ERR_FATAL 0\n
+A: aer_dev_nonfatal=TOTAL_ERR_NONFATAL 0\n
+A: class=0x010601\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x1164\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=2\n
+A: subsystem_device=0xc021\n
+A: subsystem_vendor=0x1baa\n
+A: vendor=0x1b21\n
+L: driver=../../../../../../bus/pci/drivers/ahci
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/ata_port/ata33
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=1\n
+L: device=../../../ata33
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/host33
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/host33/scsi_host/host33
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host33
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/host33/target33:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/host33/target33:0:0/33:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD20EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423036463744453339
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/host33/target33:0:0/33:0:0:0/block/sdf
+N: sdf
+S: disk/by-id/ata-WDC_WD20EFPX_EXJB06F7DE39
+S: disk/by-path/pci-0000:06:00.0-ata-1
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=80
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD20EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD20EFPX_EXJB06F7DE39
+E: ID_SERIAL_SHORT=EXJB06F7DE39
+E: DEVNAME=/dev/sdf
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD20EFPX_EXJB06F7DE39 /dev/disk/by-path/pci-0000:06:00.0-ata-1
+A: dev=8:80\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=3907029168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/host33/target33:0:0/33:0:0:0/block/sdf/sdf1
+N: sdf1
+S: disk/by-id/ata-WDC_WD20EFPX_EXJB06F7DE39-part1
+S: disk/by-path/pci-0000:06:00.0-ata-1-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=81
+E: PARTN=1
+E: DEVNAME=/dev/sdf1
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD20EFPX_EXJB06F7DE39-part1 /dev/disk/by-path/pci-0000:06:00.0-ata-1-part1
+A: dev=8:81\n
+A: partition=1\n
+A: ro=0\n
+A: size=3907029104\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/link33/ata_link/link33
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link33
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata33/link33/dev33.0/ata_device/dev33.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev33.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/ata_port/ata35
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=3\n
+L: device=../../../ata35
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/host35
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/host35/scsi_host/host35
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host35
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/host35/target35:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/host35/target35:0:0/35:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=WDC WD40EFPX\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423035413130433635
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/host35/target35:0:0/35:0:0:0/block/sdo
+N: sdo
+S: disk/by-id/ata-WDC_WD40EFPX_EXJB05A10C65
+S: disk/by-path/pci-0000:06:00.0-ata-3
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=64
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=WDC_WD40EFPX
+E: ID_REVISION=0001
+E: ID_SERIAL=WDC_WD40EFPX_EXJB05A10C65
+E: ID_SERIAL_SHORT=EXJB05A10C65
+E: DEVNAME=/dev/sdo
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD40EFPX_EXJB05A10C65 /dev/disk/by-path/pci-0000:06:00.0-ata-3
+A: dev=8:64\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=7814037168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/host35/target35:0:0/35:0:0:0/block/sdo/sdo1
+N: sdo1
+S: disk/by-id/ata-WDC_WD40EFPX_EXJB05A10C65-part1
+S: disk/by-path/pci-0000:06:00.0-ata-3-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=65
+E: PARTN=1
+E: DEVNAME=/dev/sdo1
+E: DEVLINKS=/dev/disk/by-id/ata-WDC_WD40EFPX_EXJB05A10C65-part1 /dev/disk/by-path/pci-0000:06:00.0-ata-3-part1
+A: dev=8:65\n
+A: partition=1\n
+A: ro=0\n
+A: size=7814037064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/link35/ata_link/link35
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link35
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata35/link35/dev35.0/ata_device/dev35.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev35.0
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/ata_port/ata36
+E: SUBSYSTEM=ata_port
+A: idle_irq=0\n
+A: nr_pmp_links=0\n
+A: port_no=4\n
+L: device=../../../ata36
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/host36
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_host
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/host36/scsi_host/host36
+E: SUBSYSTEM=scsi_host
+A: ahci_host_caps=ee349f37\n
+A: em_message_type=0\n
+A: link_power_management_policy=max_performance\n
+A: proc_name=ahci\n
+L: device=../../../host36
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/host36/target36:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_target
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/host36/target36:0:0/36:0:0:0
+E: SUBSYSTEM=scsi
+E: DEVTYPE=scsi_device
+E: DRIVER=sd
+A: model=TOSHIBA HDWG780\n
+A: rev=0001\n
+A: state=running\n
+A: type=0\n
+A: vendor=ATA\n
+H: vpd_pg80=00800014202020202020202045584a423034304641454639
+L: driver=../../../../../../../../../../bus/scsi/drivers/sd
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/host36/target36:0:0/36:0:0:0/block/sdp
+N: sdp
+S: disk/by-id/ata-TOSHIBA_HDWG780_EXJB040FAEF9
+S: disk/by-path/pci-0000:06:00.0-ata-4
+E: SUBSYSTEM=block
+E: DEVTYPE=disk
+E: MAJOR=8
+E: MINOR=48
+E: ID_ATA=1
+E: ID_TYPE=disk
+E: ID_BUS=ata
+E: ID_MODEL=TOSHIBA_HDWG780
+E: ID_REVISION=0001
+E: ID_SERIAL=TOSHIBA_HDWG780_EXJB040FAEF9
+E: ID_SERIAL_SHORT=EXJB040FAEF9
+E: DEVNAME=/dev/sdp
+E: DEVLINKS=/dev/disk/by-id/ata-TOSHIBA_HDWG780_EXJB040FAEF9 /dev/disk/by-path/pci-0000:06:00.0-ata-4
+A: dev=8:48\n
+A: queue/logical_block_size=512\n
+A: queue/physical_block_size=4096\n
+A: queue/rotational=1\n
+A: removable=0\n
+A: ro=0\n
+A: size=15628053168\n
+L: device=../..
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/host36/target36:0:0/36:0:0:0/block/sdp/sdp1
+N: sdp1
+S: disk/by-id/ata-TOSHIBA_HDWG780_EXJB040FAEF9-part1
+S: disk/by-path/pci-0000:06:00.0-ata-4-part1
+E: SUBSYSTEM=block
+E: DEVTYPE=partition
+E: MAJOR=8
+E: MINOR=49
+E: PARTN=1
+E: DEVNAME=/dev/sdp1
+E: DEVLINKS=/dev/disk/by-id/ata-TOSHIBA_HDWG780_EXJB040FAEF9-part1 /dev/disk/by-path/pci-0000:06:00.0-ata-4-part1
+A: dev=8:49\n
+A: partition=1\n
+A: ro=0\n
+A: size=15628053064\n
+A: start=64\n
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/link36/ata_link/link36
+E: SUBSYSTEM=ata_link
+A: hw_sata_spd_limit=6.0 Gbps\n
+A: sata_spd=6.0 Gbps\n
+A: sata_spd_limit=<unknown>\n
+L: device=../../../link36
+
+P: /devices/pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:0c.0/0000:06:00.0/ata36/link36/dev36.0/ata_device/dev36.0
+E: SUBSYSTEM=ata_device
+A: class=ata\n
+L: device=../../../dev36.0
+
+P: /devices/pci0000:00/0000:00:06.0
+E: SUBSYSTEM=pci
+E: DRIVER=pcieport
+E: PCI_ID=8086:464D
+E: PCI_SUBSYS_ID=8086:7270
+E: PCI_SLOT_NAME=0000:00:06.0
+A: class=0x060400\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=4\n
+A: device=0x464d\n
+A: max_link_speed=16.0 GT/s PCIe\n
+A: max_link_width=4\n
+A: subsystem_device=0x7270\n
+A: subsystem_vendor=0x8086\n
+A: vendor=0x8086\n
+L: driver=../../../bus/pci/drivers/pcieport
+
+P: /devices/pci0000:00/0000:00:06.0/0000:0a:00.0
+E: SUBSYSTEM=pci
+E: DRIVER=ahci
+E: PCI_ID=1B21:1164
+E: PCI_SUBSYS_ID=1B21:2116
+E: PCI_SLOT_NAME=0000:0a:00.0
+A: class=0x010601\n
+A: current_link_speed=8.0 GT/s PCIe\n
+A: current_link_width=2\n
+A: device=0x1164\n
+A: max_link_speed=8.0 GT/s PCIe\n
+A: max_link_width=2\n
+A: subsystem_device=0x2116\n
+A: subsystem_vendor=0x1b21\n
+A: vendor=0x1b21\n
+L: driver=../../../../bus/pci/drivers/ahci
