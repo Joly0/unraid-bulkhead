@@ -2,8 +2,6 @@
 
 An Unraid plugin that keeps the server reachable when memory runs out. Named after a ship's bulkheads, which keep one leak from sinking the whole ship.
 
-Formerly Memshield: installing Bulkhead moves a server over, with its settings, and removes Memshield.
-
 - **Docker cap**: one memory cap on all containers together (default 75% of RAM). When they reach it, the kernel reclaims and kills inside Docker only.
 - **Container and plugin caps**: a cap per container, and a group with a cap per plugin daemon, with suggestions from the observed peaks.
 - **Protection**: SSH, the web GUI (emhttpd, nginx), the Unraid API and the system log share a memory reserve; Bulkhead's own OOM killer never takes them, nor the php-fpm master (its workers are judged together, as one pool).
@@ -16,7 +14,7 @@ Requires Unraid 7.3.6 or newer (cgroup v2). Utilities, Bulkhead.
 
 ## Install
 
-Plugins, Install Plugin, paste:
+In the Unraid web interface go to Plugins, then Install Plugin, paste this address into "Enter URL of remote plugin file or local plugin file" and click Install:
 
 ```
 https://raw.githubusercontent.com/luuvasara/unraid-bulkhead/main/unraid-bulkhead.plg
