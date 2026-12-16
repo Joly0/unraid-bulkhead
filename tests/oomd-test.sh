@@ -156,5 +156,50 @@ ok '[ $rc = 2 ]' "no --mode is refused (rc=$rc)"
 "$B" --mode observe --min-pct 0 >/dev/null 2>&1; rc=$?
 ok '[ $rc = 2 ]' "out-of-range value is refused (rc=$rc)"
 ok '"$B" --version | grep -Eq "^bulkhead-oomd [0-9]{4}\.[0-9]{2}\.[0-9]{2}[a-z]?$"' 'version'
+# enforce kill path (2026-12-16): the pid chosen by the scan is read again after pidfd_open, and a process that is no
+# longer the one chosen (other start time, so the pid ended and was reused, or another cgroup) is never signalled.
+# The source is built with -DOOMD_TEST, which only adds a command run between scan and kill and allows enforce with a
+# test tree; the victim's pid in the tree is a real process of this test, so a kill is real and can be seen.
+TB=$W/oomd-test-bin
+if gcc -O1 -Wall -Wextra -Werror -DOOMD_TEST -DVERSION='"test"' -o "$TB" "$HERE/tools/oomd/bulkhead-oomd.c" 2>"$W/gcc.log"; then
+  kt() {   # hook-command: run enforce once against a tree whose only candidate is a real sleep; prints alive|killed
+    local P3=$W/kproc S3=$W/kstate; rm -rf "$P3" "$S3"; mkdir -p "$P3" "$S3"
+    sleep 300 & local vp=$!
+    printf 'MemTotal: 4194304 kB\nMemAvailable: 102400 kB\nShmem: 2048 kB\n' >"$P3/meminfo"
+    mkproc "$P3" 1 init 100 0 0 / "" 0 0 "mnt:[1]" /sbin/init
+    mkproc "$P3" "$vp" hog 300000 800 0 "/docker/$ID" "" 1 0 "mnt:[2]"
+    OOMD_TEST_BETWEEN=${1//@V/$P3/$vp} "$TB" --mode enforce --proc-root "$P3" --state-dir "$S3" --sustain 0 --once >"$W/kt.out" 2>&1
+    sleep 0.3
+    local st; st=$(cut -d' ' -f3 "/proc/$vp/stat" 2>&1)   # a killed child stays a zombie (Z) until it is reaped
+    if [ "$st" = S ] || [ "$st" = R ]; then echo alive; kill "$vp"; else echo "killed($st)"; fi
+    wait "$vp" 2>/dev/null   # its exit status (killed or terminated) is not what is checked
+    grep -h '^last=' "$S3/oomd.status" >>"$W/kt.out"
+  }
+  r=$(kt ''); ok '[[ $r == killed* ]]' "control: enforce kills the chosen process through its pidfd ($r)"
+  r=$(kt "sed -i 's/ 0 100 1000 / 0 200 1000 /' @V/stat"); ok '[ "$r" = alive ] && grep -q "not-killed-pid-changed" "$W/kt.out"' "a pid whose start time changed between scan and kill (it ended and the number was reused) is not signalled ($r)"
+  r=$(kt "echo 0::/ >@V/cgroup"); ok '[ "$r" = alive ]' "a pid now in another cgroup is not signalled ($r)"
+  r=$(kt "echo -1000 >@V/oom_score_adj"); ok '[ "$r" = alive ]' "a pid that became protected (adj -1000) is not signalled ($r)"
+  r=$(kt "ln -sfn /bin/other @V/exe"); ok '[ "$r" = alive ]' "a pid that runs another program now (same argv[0], other /proc/PID/exe) is not signalled ($r)"
+  # a worker pool: a real master and two real workers (sleeps) described in the tree as a php-fpm master and its pool
+  pt() {   # hook-command (@W2 = the second worker's tree folder): prints the state of master, worker 1, worker 2
+    local P3=$W/pproc S3=$W/pstate; rm -rf "$P3" "$S3"; mkdir -p "$P3" "$S3"
+    sleep 300 & local m=$!; sleep 300 & local w1=$!; sleep 300 & local w2=$!
+    printf 'MemTotal: 4194304 kB\nMemAvailable: 102400 kB\nShmem: 2048 kB\n' >"$P3/meminfo"
+    mkproc "$P3" 1 init 100 0 0 / "" 0 0 "mnt:[1]" /sbin/init
+    mkproc "$P3" "$m" php-fpm 2000 666 0 / "php-fpm: master process (/etc/php-fpm.conf)" 1 0 "mnt:[1]" /usr/sbin/php-fpm
+    for w in $w1 $w2; do mkproc "$P3" "$w" php-fpm 400000 700 0 / "php-fpm: pool www" "$m" 0 "mnt:[1]" /usr/sbin/php-fpm 1500000; done
+    local h=${1//@W2/$P3/$w2}
+    OOMD_TEST_BETWEEN=$h "$TB" --mode enforce --proc-root "$P3" --state-dir "$S3" --sustain 0 --once --protect-ident "$I13H" --pool-ident "$POOL" >"$W/pt.out" 2>&1
+    sleep 0.3
+    local o='' p st
+    for p in $m $w1 $w2; do st=$(cut -d' ' -f3 "/proc/$p/stat" 2>&1); if [ "$st" = S ] || [ "$st" = R ]; then o+=' alive'; kill "$p"; else o+=' killed'; fi; done
+    wait "$m" "$w1" "$w2" 2>/dev/null   # exit statuses (killed or terminated) are not what is checked
+    echo "${o# }"
+  }
+  r=$(pt ''); ok '[ "$r" = "alive killed killed" ]' "control: a chosen pool loses both workers, the master stays ($r)"
+  r=$(pt "echo -1000 >@W2/oom_score_adj"); ok '[ "$r" = "alive killed alive" ]' "a pool worker that became protected after the scan is not signalled ($r)"
+else
+  ok false "the test build of bulkhead-oomd compiles: $(head -c 400 "$W/gcc.log")"
+fi
 echo "$n checks, $fail failed"
 exit $((fail > 0))

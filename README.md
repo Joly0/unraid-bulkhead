@@ -2,11 +2,11 @@
 
 An Unraid plugin that keeps the server reachable when memory runs out. Named after a ship's bulkheads, which keep one leak from sinking the whole ship.
 
-- **Docker cap**: one memory cap on all containers together (default 75% of RAM). When they reach it, the kernel reclaims and kills inside Docker only.
-- **Container and plugin caps**: a cap per container, and a group with a cap per plugin daemon, with suggestions from the observed peaks.
+- **Docker cap**: one memory cap on all containers together (default auto: RAM less the Shmem and kernel memory outside Docker, VMs and a reserve for the host, at most 75% of RAM). When they reach it, the kernel reclaims and kills inside Docker only.
+- **Container and plugin caps**: a cap per container, and a group with a cap per plugin daemon, with suggestions from the observed peaks, leaving out peaks that came with a kill or would-kill.
 - **Protection**: SSH, the web GUI (emhttpd, nginx), the Unraid API and the system log share a memory reserve; Bulkhead's own OOM killer never takes them, nor the php-fpm master (its workers are judged together, as one pool).
 - **Early OOM killer**: when available memory (MemAvailable plus the reclaimable ZFS cache) stays under a threshold, it ends the largest process outside the protected set, before the server stalls. Never the array, Docker or libvirt, and no VM while **Never kill VMs** is yes (the default).
-- **History**: a memory timeline in RAM, copied to the flash drive once an hour, when the plugin stops, and after a kill (at most once per 5 minutes); assessments that say what grows and why.
+- **History**: a memory timeline in RAM, copied to the flash drive once an hour, when the plugin stops, and after a kill (at most once per 5 minutes); assessments that say what grows and why, over the last hour and the last 24 h, and stalls (a gap in the samples with memory pressure next to it).
 
 Every feature has a mode: **off**, **observe** (shows what it would do, changes nothing) or **enforce**. A fresh install starts with all five features in observe, the early OOM killer included: it logs what it would end and ends nothing until you switch it to enforce on the Settings tab. Stopping or removing the plugin puts back every value it changed.
 

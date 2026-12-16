@@ -4,8 +4,10 @@
  * back under pressure, but the kernel does not count it in MemAvailable). When it stays below the threshold for
  * SUSTAIN seconds, the process with the highest /proc/<pid>/oom_score that is not protected is the victim:
  *   --mode observe   writes a snapshot and one line in kills.csv ("would-kill"), at most once per 60 s; kills nothing
- *   --mode enforce   the same ("kill"), then SIGKILL through a pidfd (a reused pid is never hit) and
- *                    process_mrelease, so the memory is free at once
+ *   --mode enforce   the same ("kill"), then SIGKILL through a pidfd and process_mrelease, so the memory is free at
+ *                    once. After pidfd_open the process is read again: its start time, program, cgroup and
+ *                    protection must still be those of the victim chosen, else nothing is signalled (a pid that
+ *                    ended after the scan and was given to another process is never hit)
  * The snapshot holds the memory counters, the victim and the 25 largest processes by RSS. Only the executable path
  * (argv[0]) of a process is recorded, never its arguments: those can carry file names.
  *
@@ -30,6 +32,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,11 +155,13 @@ static int read_mem(struct mem *m) {
 
 struct proc {
   int pid, ppid;
+  unsigned long long start;   /* starttime, field 22 of /proc/<pid>/stat: with the pid, the identity of a process */
   int pool_n;            /* > 0: this entry stands for the workers of pool master pid (see scan) */
   long rss_kb;
   int oom_score, oom_adj;
   char comm[64];
   char exe[256];
+  char exelink[256];   /* /proc/<pid>/exe of the victim: what still_victim compares (argv[0] is only for display) */
   char cgroup[256];
 };
 
@@ -194,7 +199,7 @@ static int read_proc(int pid, struct proc *p) {
   memcpy(p->comm, lp + 1, cl);
   p->comm[cl] = 0;
   clean(p->comm);
-  /* fields after ')': state(3) ppid(4) ... flags(9) ... rss(24) */
+  /* fields after ')': state(3) ppid(4) ... flags(9) ... starttime(22) ... rss(24) */
   if (rp[1] != ' ') return -1;
   char *f = rp + 2, *save = NULL;
   unsigned long flags = 0;
@@ -203,6 +208,7 @@ static int read_proc(int pid, struct proc *p) {
   for (char *tok = strtok_r(f, " ", &save); tok; tok = strtok_r(NULL, " ", &save), field++) {
     if (field == 4) p->ppid = atoi(tok);
     if (field == 9) flags = strtoul(tok, NULL, 10);
+    if (field == 22) p->start = strtoull(tok, NULL, 10);
     if (field == 24) { rss_pages = strtol(tok, NULL, 10); got = 1; break; }
   }
   if (!got || (flags & PF_KTHREAD)) return -1;
@@ -365,7 +371,7 @@ static long protected_rss_kb(void) {
  * conservative next to a single process's oom_score. When a pool is chosen, all its workers are killed; the master,
  * which is protected, starts new ones on demand. */
 #define MAXMASTERS 16
-struct pool { int master; char exe[256]; char comm[64]; char cgroup[256]; int n; long anon_kb; };
+struct pool { int master; unsigned long long start; char exe[256]; char comm[64]; char cgroup[256]; int n; long anon_kb; };
 
 static long rss_anon_kb(int pid) {
   char path[512], rel[64], buf[4096];
@@ -391,7 +397,10 @@ static int find_masters(struct pool *pools) {
     read_cgroup(pid, cg, sizeof cg);
     if (!host_root(pid, cg) || !ident_match(pid, pool_idents, npool)) continue;
     memset(&pools[n], 0, sizeof pools[n]);
+    struct proc mp;
+    if (read_proc(pid, &mp) < 0 || mp.start == 0) continue;   /* the master's start time is taken when it qualifies */
     pools[n].master = pid;
+    pools[n].start = mp.start;
     read_link(pid, "exe", pools[n].exe, sizeof pools[n].exe);
     copy(pools[n].cgroup, sizeof pools[n].cgroup, cg);
     clean(pools[n].cgroup);
@@ -451,7 +460,7 @@ static int scan(struct proc *victim, struct proc *top, int *ntop, long total_kb)
     }
   }
   closedir(d);
-  if (found) read_exe(victim->pid, victim->exe, sizeof victim->exe);
+  if (found) { read_exe(victim->pid, victim->exe, sizeof victim->exe); read_link(victim->pid, "exe", victim->exelink, sizeof victim->exelink); }
   for (int i = 0; i < *ntop; i++) read_exe(top[i].pid, top[i].exe, sizeof top[i].exe);
   /* the largest pool wins when its private memory, put on the scale of /proc/PID/oom_score, is above the single
    * victim's: the kernel shows (1000 + per mille of memory + adj) * 2 / 3 (fs/proc/base.c proc_oom_score), so an idle
@@ -463,6 +472,7 @@ static int scan(struct proc *victim, struct proc *top, int *ntop, long total_kb)
     int score = (int)((1000 + best->anon_kb * 1000 / total_kb) * 2 / 3);
     if (!found || score > victim->oom_score) {
       memset(victim, 0, sizeof *victim);
+      victim->start = best->start;   /* from find_masters: a master that ended and whose pid was reused since fails it */
       victim->pid = best->master;
       victim->pool_n = best->n;
       victim->rss_kb = best->anon_kb;
@@ -470,6 +480,7 @@ static int scan(struct proc *victim, struct proc *top, int *ntop, long total_kb)
       snprintf(victim->comm, sizeof victim->comm, "%.40s workers x%d", best->comm, best->n);
       clean(victim->comm);
       copy(victim->exe, sizeof victim->exe, best->exe);
+      copy(victim->exelink, sizeof victim->exelink, best->exe);
       clean(victim->exe);
       copy(victim->cgroup, sizeof victim->cgroup, best->cgroup);
       found = 1;
@@ -543,10 +554,34 @@ static void snapshot(const char *action, const char *note, const struct mem *m, 
   }
 }
 
-/* 0 = signal sent; the memory is reaped at once when the kernel has process_mrelease */
-static int do_kill(int pid) {
-  int pfd = (int)syscall(SYS_pidfd_open, pid, 0);
+#ifdef OOMD_TEST
+/* tests only (never in the shipped build): a command run between the scan and the kill, to change the process */
+static void test_between(void) { const char *c = getenv("OOMD_TEST_BETWEEN"); if (c && *c && system(c) != 0) fprintf(stderr, "test hook failed\n"); }
+#else
+static void test_between(void) {}
+#endif
+
+/* After pidfd_open: is the process behind pid still the victim the scan chose? The pidfd holds whatever process had
+ * the pid when it was opened; if that process has the scan's start time, it is the same one (start times only grow,
+ * so a later process with that pid cannot have it). Program, cgroup and protection are checked again too. */
+static int still_victim(const struct proc *v) {
+  struct proc now;
+  char exe[256];
+  if (read_proc(v->pid, &now) < 0 || v->start == 0 || now.start != v->start) return 0;
+  if (strcmp(now.cgroup, v->cgroup) != 0) return 0;
+  read_link(v->pid, "exe", exe, sizeof exe);   /* the program itself: argv[0] can stay the same across an exec */
+  if (!v->exelink[0] || strcmp(exe, v->exelink) != 0) return 0;
+  if (v->pool_n) return 1;   /* a pool master is protected itself; its workers are checked one by one */
+  return !is_protected(&now) && !strict_protected(&now);
+}
+
+/* 0 = signal sent, -1 = gone or no pidfd, -2 = the pid is no longer the victim; the memory is reaped at once when the
+ * kernel has process_mrelease */
+static int do_kill(const struct proc *v) {
+  test_between();
+  int pfd = (int)syscall(SYS_pidfd_open, v->pid, 0);
   if (pfd < 0) return -1;   /* gone already, or no pidfd: never fall back to kill(pid), the number may be reused */
+  if (!still_victim(v)) { close(pfd); return -2; }
   int r = (int)syscall(SYS_pidfd_send_signal, pfd, SIGKILL, NULL, 0);
   if (r == 0) {
     for (int i = 0; i < 50; i++) {
@@ -562,9 +597,15 @@ static int do_kill(int pid) {
 /* Kill every worker of a pool (see scan): a child of the master running the master's program. The pidfd pins the
  * process; its parent and program are checked again after pidfd_open, so a pid reused in between is never signalled.
  * Returns the number of workers killed, -1 if none. */
-static int do_kill_pool(int master, const char *exe) {
+static int do_kill_pool(const struct proc *v) {
+  int master = v->pid;
+  const char *exe = v->exe;
+  test_between();
+  int mfd = (int)syscall(SYS_pidfd_open, master, 0);   /* pins the master while its workers are found */
+  if (mfd < 0) return -1;
+  if (!still_victim(v)) { close(mfd); return -2; }
   DIR *d = opendir(proc_root);
-  if (!d) return -1;
+  if (!d) { close(mfd); return -1; }
   struct dirent *e;
   int n = 0;
   while ((e = readdir(d))) {
@@ -573,14 +614,20 @@ static int do_kill_pool(int master, const char *exe) {
     if (pid == master || ppid_of(pid) != master) continue;
     int pfd = (int)syscall(SYS_pidfd_open, pid, 0);
     if (pfd < 0) continue;
-    char x[512], cg[256];
+    char x[512];
+    struct proc w;
     read_link(pid, "exe", x, sizeof x);
-    read_cgroup(pid, cg, sizeof cg);
-    if (ppid_of(pid) == master && strcmp(x, exe) == 0 && host_root(pid, cg) &&
-        syscall(SYS_pidfd_send_signal, pfd, SIGKILL, NULL, 0) == 0) n++;
+    /* the worker as it is now: still the master's child and program, on the host, and not protected since the scan */
+    int ok = read_proc(pid, &w) == 0 && w.ppid == master && strcmp(x, exe) == 0 && host_root(pid, w.cgroup) &&
+             !is_protected(&w) && !strict_protected(&w);
+    /* the master's pidfd says when it ended: its pid may then be reused, and children of that one are not this pool */
+    struct pollfd pm = { .fd = mfd, .events = POLLIN };
+    if (poll(&pm, 1, 0) != 0) { close(pfd); break; }
+    if (ok && syscall(SYS_pidfd_send_signal, pfd, SIGKILL, NULL, 0) == 0) n++;
     close(pfd);
   }
   closedir(d);
+  close(mfd);
   return n ? n : -1;
 }
 
@@ -690,10 +737,12 @@ int main(int argc, char **argv) {
     return 2;
   }
   /* a test tree under --proc-root names pids that are not the ones it would signal: never kill from one */
+#ifndef OOMD_TEST
   if (enforce && strcmp(proc_root, "/proc") != 0) {
     fprintf(stderr, "bulkhead-oomd: --proc-root is for tests and works in observe mode only\n");
     return 2;
   }
+#endif
   long ps = sysconf(_SC_PAGESIZE);
   if (ps > 0) page_kb = ps / 1024;
   openlog("bulkhead-oomd", LOG_PID, LOG_DAEMON);
@@ -735,11 +784,14 @@ int main(int argc, char **argv) {
         char note[64] = "";
         snapshot(action, "", &m, thr_kb, below_ms, &v, top, ntop);
         if (enforce) {
-          int kr = v.pool_n ? (do_kill_pool(v.pid, v.exe) > 0 ? 0 : -1) : do_kill(v.pid);
-          if (kr != 0) snprintf(note, sizeof note, " kill-failed");
+          int kr = v.pool_n ? do_kill_pool(&v) : do_kill(&v);
+          if (kr > 0) kr = 0;
+          if (kr != 0) snprintf(note, sizeof note, kr == -2 ? " not-killed-pid-changed" : " kill-failed");
           syslog(LOG_WARNING, "available %ld MiB < %ld MiB for %lds: killed %s %d (%s, RSS %ld MiB, oom_score %d, cgroup %s)%s",
                  m.eff_kb / 1024, thr_kb / 1024, below_ms / 1000, v.pool_n ? "the workers of pid" : "pid", v.pid, v.comm,
-                 v.rss_kb / 1024, v.oom_score, v.cgroup[0] ? v.cgroup : "/", kr == 0 ? "" : " - kill FAILED (process gone or no pidfd)");
+                 v.rss_kb / 1024, v.oom_score, v.cgroup[0] ? v.cgroup : "/",
+                 kr == 0 ? "" : kr == -2 ? " - NOT killed: the pid is no longer the process chosen (it ended and the number was reused, or it changed)"
+                                         : " - kill FAILED (process gone or no pidfd)");
           kills++;
         } else {
           syslog(LOG_WARNING, "observe: available %ld MiB < %ld MiB for %lds: would kill %s %d (%s, RSS %ld MiB, oom_score %d, cgroup %s)",
@@ -755,6 +807,7 @@ int main(int argc, char **argv) {
           below_ms = 0;
           write_status(&m, thr_kb, below_ms, last, kills, would);
           since_status = 0;
+          if (once) break;
           sleep(2);
           continue;
         }

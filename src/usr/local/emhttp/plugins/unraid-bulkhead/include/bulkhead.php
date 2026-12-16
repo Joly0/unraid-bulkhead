@@ -151,7 +151,7 @@ function bh_round_up(int $b, int $step): int { return (int)(ceil($b / $step) * $
 function bh_schema(): array {
   return [
     'DOCKER_CAP_MODE' => ['observe', 'mode'],
-    'DOCKER_CAP' => ['75%', 'docker_cap'],
+    'DOCKER_CAP' => ['auto', 'docker_cap'],
     'CONTAINER_CAP_MODE' => ['observe', 'mode'],
     'CONTAINER_DEFAULT_CAP' => ['', 'size_or_empty'],
     'PLUGIN_CAP_MODE' => ['observe', 'mode'],
@@ -197,6 +197,7 @@ function bh_validate(string $key, string $v): ?string {
       if ($v === '') return '';
       return bh_validate_size_value($v);
     case 'docker_cap':
+      if (strtolower($v) === 'auto') return 'auto';
       if (preg_match('/^(\d{1,2})%$/', $v, $m) === 1) return (int)$m[1] >= 10 && (int)$m[1] <= 95 ? ((int)$m[1]) . '%' : null;
       return bh_validate_size_value($v);
     case 'commlist':
@@ -558,9 +559,64 @@ function bh_move(array &$j, array $p, string $rel): array {
 }
 
 /* ---------- apply: one plan for observe and enforce ---------- */
-function bh_docker_target(array $cfg, int $total): ?int {
+function bh_docker_target(array $cfg, int $total, ?array $mem = null): ?int {
+  if ($cfg['DOCKER_CAP'] === 'auto') return bh_docker_auto($total, $mem, $cfg)['target'];
   if (preg_match('/^(\d+)%$/', $cfg['DOCKER_CAP'], $m) === 1) return (int)(floor($total * (int)$m[1] / 100 / 4096) * 4096);
   return bh_parse_size($cfg['DOCKER_CAP']);
+}
+
+/* memory.stat of a group as name => bytes */
+function bh_cg_memstat(string $rel): array {
+  $o = [];
+  foreach (explode("\n", (string)bh_read(bh_cg($rel) . '/memory.stat', 65536)) as $l) if (preg_match('/^(\w+) (\d+)$/', $l, $m) === 1) $o[$m[1]] = (int)$m[2];
+  return $o;
+}
+
+/* The default Docker cap ("auto"): RAM less what Docker can never get back from the host (Shmem and unreclaimable kernel
+ * memory outside Docker, VMs), a reserve for the host's own programs and the early OOM killer's threshold, or 75% of RAM
+ * when that is smaller. With the threshold kept free, Docker reaches its cap (and the kernel kills inside Docker) before
+ * its growth alone takes available memory under the threshold, where Bulkhead's killer would pick from the whole server.
+ * Shmem (tmpfs
+ * and the RAM root file system) and kernel memory are not freed by reclaim or by a kill, so on a server with a lot of
+ * them a plain 75% still lets Docker fill the RAM before its cap is reached. Shmem and kernel memory that Docker's own
+ * group is charged for are already inside its usage and are not taken off twice. Whole 256 MiB: Shmem moves a little
+ * all the time, the cap need not follow every MiB. Never below a quarter of RAM. */
+function bh_docker_auto(int $total, ?array $m = null, ?array $cfg = null): array {
+  $m = $m ?? bh_meminfo();
+  $sc = bh_schema();
+  $thr = min((int)($total * (int)($cfg['OOM_MIN_PCT'] ?? $sc['OOM_MIN_PCT'][0]) / 100), (int)($cfg['OOM_MIN_MB'] ?? $sc['OOM_MIN_MB'][0]) * BH_MiB);
+  $st = bh_cg_memstat('docker');
+  $shmem = max(0, (int)($m['Shmem'] ?? 0) - (int)($st['shmem'] ?? 0));
+  $kern = 0;
+  foreach (['SUnreclaim', 'KernelStack', 'PageTables', 'Percpu'] as $k) $kern += (int)($m[$k] ?? 0);
+  foreach (['slab_unreclaimable', 'kernel_stack', 'pagetables', 'percpu'] as $k) $kern -= (int)($st[$k] ?? 0);
+  $kern = max(0, $kern);
+  $vm = bh_cg_stats('machine');
+  $vms = !empty($vm['exists']) && is_int($vm['current'] ?? null) ? $vm['current'] : 0;
+  if ($vms > 0) {
+    /* VM memory backed by shared memory (virtiofs, memfd) is in Shmem already, and VM kernel memory in the kernel sum:
+     * each is taken off once, here as part of the VMs */
+    $vs = bh_cg_memstat('machine');
+    $vsh = min($shmem, (int)($vs['shmem'] ?? 0));
+    $shmem -= $vsh;
+    $vk = 0;
+    foreach (['slab_unreclaimable', 'kernel_stack', 'pagetables', 'percpu'] as $k) $vk += (int)($vs[$k] ?? 0);
+    $kern = max(0, $kern - $vk);
+  }
+  $reserve = max(BH_GiB, intdiv($total, 10));
+  $quarter3 = (int)floor($total * 0.75);
+  $free = $total - $shmem - $kern - $vms - $reserve - $thr;
+  $step = 256 * BH_MiB;
+  $quarter = intdiv($total, 4);
+  if ($free >= $quarter3) { $base = $quarter3; $note = '; 75% of RAM (' . bh_fmt($quarter3) . ') is smaller and used'; }
+  elseif ($free < $quarter) { $base = $quarter; $note = '; that is under a quarter of RAM, so a quarter (' . bh_fmt($quarter) . ') is used'; }
+  else { $base = $free; $note = ''; }
+  /* rounded down to whole 256 MiB, but never under a quarter of RAM rounded up (15.5 GiB: 3.875 GiB -> 4 GiB) */
+  $t = max($step, (int)ceil($quarter / $step) * $step, intdiv($base, $step) * $step);
+  $why = 'auto: ' . bh_fmt($total) . ' RAM - ' . bh_fmt($shmem) . ' Shmem outside Docker - ' . bh_fmt($kern) . ' kernel memory outside Docker'
+    . ($vms > 0 ? ' - ' . bh_fmt($vms) . ' VMs' : '') . ' - ' . bh_fmt($reserve) . ' reserve for the host - ' . bh_fmt($thr) . ' kill threshold = ' . ($free < 0 ? 'nothing' : bh_fmt($free))
+    . $note . '; in whole 256 MiB: ' . bh_fmt($t) . '.';
+  return ['target' => $t, 'why' => $why, 'shmem' => $shmem, 'kernel' => $kern, 'vms' => $vms, 'reserve' => $reserve, 'threshold' => $thr, 'free' => $free];
 }
 
 /* The plan of every feature: what is (or in observe: would be) set, and why something is held back. Writes only in
@@ -579,8 +635,9 @@ function bh_apply(array $cfg, array $caps, ?array $procs = null): array {
   /* Docker group */
   $mode = $cfg['DOCKER_CAP_MODE'];
   $st = bh_cg_stats('docker');
-  $target = bh_docker_target($cfg, $total);
-  $d = ['mode' => $mode, 'target' => $target, 'setting' => $cfg['DOCKER_CAP'], 'stats' => $st, 'state' => '', 'why' => ''];
+  $auto = $cfg['DOCKER_CAP'] === 'auto' ? bh_docker_auto($total, $mem, $cfg) : null;
+  $target = $auto['target'] ?? bh_docker_target($cfg, $total);
+  $d = ['mode' => $mode, 'target' => $target, 'setting' => $cfg['DOCKER_CAP'], 'basis' => $auto['why'] ?? '', 'stats' => $st, 'state' => '', 'why' => ''];
   if (!$st['exists']) { $d['state'] = 'no-docker'; $d['why'] = 'Docker is not running (no /sys/fs/cgroup/docker).'; }
   elseif ($mode === 'enforce') {
     if ($target !== null && is_int($st['current']) && $target < $st['current']) {
@@ -865,6 +922,11 @@ function bh_sample(array $cfg, array $plan, ?array $procs = null): void {
     $day = date('Y-m-d', $t);
     $e['daily'][$day] = max($e['daily'][$day] ?? 0, $cur);
     if (count($e['daily']) > 14) $e['daily'] = array_slice($e['daily'], -14, null, true);
+    /* the highest value of each hour, 7 days: lets a suggestion leave out the hours of a kill (bh_recommendations) */
+    $hr = intdiv($t, 3600) * 3600;
+    $e['hourly'] = $e['hourly'] ?? [];
+    $e['hourly'][$hr] = max($e['hourly'][$hr] ?? 0, $cur);
+    if (count($e['hourly']) > 168) $e['hourly'] = array_slice($e['hourly'], -168, null, true);
     $peaks[$k] = $e;
   };
   $d = bh_cg_stats('docker');
@@ -919,6 +981,30 @@ function bh_csv(string $file, int $since = 0, int $maxBytes = 50000000): array {
   }
   fclose($h);
   return $rows;
+}
+
+/* groups.csv since $since in one pass, as [kind][name] => [[time, current]...] with the highest sample of each $step
+ * seconds: a day at 10 s sampling with 50 containers is 440 000 rows, which as rows would not fit PHP's memory limit */
+function bh_group_series(int $since, int $step = 60, int $maxBytes = 50000000): array {
+  $f = bh_state('groups.csv');
+  $h = @fopen($f, 'r');
+  if ($h === false) return [];
+  $head = fgetcsv($h, 0, ',', '"', '');
+  $ix = is_array($head) ? array_flip($head) : [];
+  if (!isset($ix['time'], $ix['kind'], $ix['name'], $ix['current'])) { fclose($h); return []; }
+  $size = (int)@filesize($f);
+  if ($size > $maxBytes) { fseek($h, $size - $maxBytes); fgets($h); }
+  $o = [];
+  while (($r = fgetcsv($h, 0, ',', '"', '')) !== false) {
+    if (count($r) !== count($head)) continue;
+    $t = $r[$ix['time']]; $v = $r[$ix['current']];
+    if (!ctype_digit($t) || !ctype_digit($v) || (int)$t < $since) continue;
+    $k = $r[$ix['kind']]; $n = $r[$ix['name']]; $b = intdiv((int)$t, $step);
+    if (!isset($o[$k][$n][$b]) || (int)$v > $o[$k][$n][$b][1]) $o[$k][$n][$b] = [(int)$t, (int)$v];
+  }
+  fclose($h);
+  foreach ($o as $k => $names) foreach ($names as $n => $pts) $o[$k][$n] = array_values($pts);
+  return $o;
 }
 
 /* drop rows older than the retention; the files are in RAM and rewritten line by line (never read whole) */
@@ -1070,18 +1156,65 @@ function bh_observed(array $e): int { return (int)$e['samples'] * (int)($e['inte
 
 function bh_recommend(int $peak, float $factor): int { return max(128 * BH_MiB, bh_round_up((int)ceil($peak * $factor), 64 * BH_MiB)); }
 
+/* Times (epoch) at which memory was under the kill threshold: kill, would-kill and no-victim lines of kills.csv. */
+function bh_incidents(): array {
+  $o = [];
+  foreach (bh_csv('kills.csv') as $r) {
+    if (!in_array($r['action'] ?? '', ['kill', 'would-kill', 'no-victim'], true)) continue;
+    $t = strtotime((string)$r['time']);
+    if ($t !== false) $o[] = $t;
+  }
+  sort($o);
+  return $o;
+}
+
+/* The peak of a peaks.json entry without the hours of an incident: a peak that came with a kill or a would-kill is the
+ * runaway itself, not what the group needs, and a cap from it would be too large to stop the next one. An hour counts as
+ * an incident's when it begins less than an hour after it and ends less than an hour before it. Days older than the
+ * hourly record count by their daily maximum, unless an incident fell on that day. Returns [peak, peak_at, left out:
+ * [value, time, incident] or null]; peak_at is null when it came from a daily maximum. */
+function bh_clean_peak(?array $e, array $inc): array {
+  $peak = (int)($e['peak'] ?? 0); $at = (int)($e['peak_at'] ?? 0);
+  $near = function (int $from, int $to) use ($inc): ?int { foreach ($inc as $t) if ($t >= $from - 3600 && $t < $to + 3600) return $t; return null; };
+  if ($peak <= 0 || !$inc || ($hit = $near($at, $at)) === null) return [$peak, $at ?: null, null];
+  $best = 0; $bestAt = null;
+  $hourly = $e['hourly'] ?? [];
+  foreach ($hourly as $h => $v) if ($near((int)$h, (int)$h + 3600) === null && (int)$v > $best) { $best = (int)$v; $bestAt = (int)$h; }
+  $oldest = $hourly ? min(array_map('intval', array_keys($hourly))) : PHP_INT_MAX;
+  /* every day an incident's hour before or after touches (23:50 and 00:10 are one incident) */
+  $days = [];
+  foreach ($inc as $t) foreach ([$t - 3600, $t, $t + 3600] as $x) $days[date('Y-m-d', $x)] = true;
+  $days[date('Y-m-d', $at)] = true;
+  foreach ($e['daily'] ?? [] as $day => $v) {
+    $ds = strtotime("$day 00:00:00");
+    if ($ds === false || $ds + 86400 > $oldest || isset($days[$day])) continue;
+    if ((int)$v > $best) { $best = (int)$v; $bestAt = null; }
+  }
+  return [$best, $bestAt, [$peak, $at, $hit]];
+}
+
 function bh_recommendations(array $cfg, array $plan): array {
   $peaks = bh_read_json(bh_state('peaks.json')) ?? [];
   $f = (float)$cfg['RECOMMEND_FACTOR'];
   $total = (int)(bh_meminfo()['MemTotal'] ?? 0);
-  $row = function (string $k, ?int $since_start) use ($peaks, $f) {
+  $inc = bh_incidents();
+  $when = fn(int $t) => date('M j H:i', $t);
+  $left = fn(?array $x) => $x ? '; left out: the peak ' . bh_fmt($x[0]) . ' of ' . $when($x[1]) . ', within an hour of a kill or would-kill (' . $when($x[2]) . ')' : '';
+  $row = function (string $k, ?int $since_start) use ($peaks, $f, $inc, $when, $left) {
     $e = $peaks[$k] ?? null;
     $ours = $e['peak'] ?? 0;
-    $basis = max($ours, (int)$since_start);
+    [$clean, , $out] = bh_clean_peak($e, $inc);
+    /* memory.peak since the container started carries no time: with any incident on record it may be the runaway */
+    $ss = (int)$since_start;
+    $ssOut = $ss > $clean && $inc ? $ss : 0;
+    $basis = $ssOut ? $clean : max($clean, $ss);
     $obs = $e ? bh_observed($e) : 0;
+    $reason = $basis > 0 ? 'peak ' . bh_fmt($basis) . ($basis === $clean ? ' (sampled)' : ' (memory.peak since start)') . " × $f" : 'no peak without a kill or would-kill yet';
+    $reason .= $left($out) . ($ssOut ? '; left out: memory.peak since start ' . bh_fmt($ssOut) . ', which can come from the kill or would-kill of ' . $when(end($inc)) : '');
     return ['peak' => $ours ?: null, 'peak_at' => $e['peak_at'] ?? null, 'peak_since_start' => $since_start, 'observed_s' => $obs,
             'first' => $e['first'] ?? null, 'enough' => $obs >= 86400, 'suggest' => $basis > 0 ? bh_recommend($basis, $f) : null,
-            'reason' => $basis > 0 ? 'peak ' . bh_fmt($basis) . ($basis === $ours ? ' (sampled)' : ' (memory.peak since start)') . " × $f" : ''];
+            'left_out' => $out !== null || $ssOut > 0,
+            'reason' => $basis > 0 || $out !== null || $ssOut ? $reason : ''];
   };
   $out = ['factor' => $f, 'containers' => [], 'plugins' => [], 'docker' => null];
   foreach ($plan['containers'] ?? [] as $c) {
@@ -1096,11 +1229,12 @@ function bh_recommendations(array $cfg, array $plan): array {
   if (!empty($d['stats']['exists'])) {
     $e = $peaks['docker:docker'] ?? null;
     $ours = $e['peak'] ?? 0;
-    $sug = $ours > 0 ? min(bh_recommend($ours, $f), (int)floor($total * 0.9 / BH_MiB) * BH_MiB) : null;
+    [$clean, , $dout] = bh_clean_peak($e, $inc);
+    $sug = $clean > 0 ? min(bh_recommend($clean, $f), (int)floor($total * 0.9 / BH_MiB) * BH_MiB) : null;
     $out['docker'] = ['peak' => $ours ?: null, 'peak_at' => $e['peak_at'] ?? null, 'peak_since_start' => $d['stats']['peak'] ?? null,
       'observed_s' => $e ? bh_observed($e) : 0, 'enough' => $e && bh_observed($e) >= 86400, 'current' => $d['stats']['current'] ?? null,
-      'target' => $d['target'], 'state' => $d['state'], 'suggest' => $sug,
-      'reason' => $ours > 0 ? 'sampled peak ' . bh_fmt($ours) . " × $f, at most 90% of RAM (" . bh_fmt((int)floor($total * 0.9)) . ')' : ''];
+      'target' => $d['target'], 'state' => $d['state'], 'suggest' => $sug, 'left_out' => $dout !== null,
+      'reason' => ($clean > 0 ? 'sampled peak ' . bh_fmt($clean) . " × $f, at most 90% of RAM (" . bh_fmt((int)floor($total * 0.9)) . ')' : ($dout !== null ? 'no peak without a kill or would-kill yet' : '')) . $left($dout)];
   }
   return $out;
 }
@@ -1115,6 +1249,78 @@ function bh_slope(array $pts): ?float {
   foreach ($pts as [$x, $y]) { $x = ($x - $t0) / 3600; $sx += $x; $sy += $y; $sxx += $x * $x; $sxy += $x * $y; }
   $den = $n * $sxx - $sx * $sx;
   return $den == 0 ? null : ($n * $sxy - $sx * $sy) / $den;
+}
+
+/* The steepest least-squares slope (bytes per hour) over any stretch of at most $win seconds that has at least $minSpan
+ * seconds and 5 samples: [slope, from, to] or null. Points in time order. Prefix sums keep it linear in the number of
+ * samples (a day of them per container at every page load); hours and MiB keep the sums small enough for a double. */
+function bh_steepest(array $pts, int $win = 3600, int $minSpan = 1800): ?array {
+  $n = count($pts);
+  if ($n < 5) return null;
+  $t0 = $pts[0][0];
+  $X = $Y = $XX = $XY = [0.0];
+  foreach ($pts as $i => [$t, $v]) {
+    $x = ($t - $t0) / 3600; $y = $v / BH_MiB;
+    $X[] = $X[$i] + $x; $Y[] = $Y[$i] + $y; $XX[] = $XX[$i] + $x * $x; $XY[] = $XY[$i] + $x * $y;
+  }
+  /* the longest window (up to $win) ending at each sample: shorter windows inside it would rank a step, such as a
+   * transcode starting, above an hour-long climb, and the climb is what runs a server out of memory */
+  $best = null; $lo = 0;
+  for ($hi = 0; $hi < $n; $hi++) {
+    while ($pts[$hi][0] - $pts[$lo][0] > $win) $lo++;
+    $k = $hi - $lo + 1;
+    if ($k < 5 || $pts[$hi][0] - $pts[$lo][0] < $minSpan) continue;
+    $sx = $X[$hi + 1] - $X[$lo]; $sy = $Y[$hi + 1] - $Y[$lo]; $sxx = $XX[$hi + 1] - $XX[$lo]; $sxy = $XY[$hi + 1] - $XY[$lo];
+    $den = $k * $sxx - $sx * $sx;
+    if ($den <= 1e-9) continue;
+    $sl = ($k * $sxy - $sx * $sy) / $den * BH_MiB;
+    /* equal slopes (a steady climb seen through shorter and longer windows) keep the longest window */
+    $tie = $best !== null && abs($sl - $best[0]) <= abs($best[0]) * 1e-6;
+    if ($best === null || (!$tie && $sl > $best[0]) || ($tie && $pts[$hi][0] - $pts[$lo][0] > $best[2] - $best[1])) $best = [$sl, $pts[$lo][0], $pts[$hi][0]];
+  }
+  return $best;
+}
+
+/* Gaps in the timeline of the last 24 h: Bulkhead samples every SAMPLE_INTERVAL seconds, so a gap of three intervals
+ * (at least 3 minutes) means the daemon did not run, or the server was stalled. A gap across a boot is a restart.
+ * Returns [from, to, psi full avg10 before, after, available before, after] per gap (null where not recorded: a kernel
+ * without PSI writes NA), and the highest psi full avg10 of the day as [value, time]. */
+function bh_gaps(array $cfg): array {
+  $min = max(180, 3 * (int)$cfg['SAMPLE_INTERVAL']);
+  $up = bh_read(bh_proc('uptime'), 128);
+  $boot = $up !== null && preg_match('/^(\d+)/', $up, $m) === 1 ? time() - (int)$m[1] : null;
+  $pts = []; $top = null;
+  foreach (bh_csv('timeline.csv', time() - 86400) as $r) {
+    if (!ctype_digit((string)$r['time'])) continue;
+    $t = (int)$r['time'];
+    $f = is_numeric($r['psi_full10'] ?? '') ? (float)$r['psi_full10'] : null;
+    $av = ctype_digit((string)($r['available'] ?? '')) ? (int)$r['available'] : null;
+    if ($f !== null && ($top === null || $f > $top[0])) $top = [$f, $t];
+    $pts[] = [$t, $f, $av];
+  }
+  /* a gap is also three times the spacing of the samples next to it: after a change of SAMPLE_INTERVAL the older,
+   * sparser samples are the schedule of their time, not missed samples. The spacing on each side is the smallest of
+   * the 3 next to it, so a second gap close by does not count as the schedule. */
+  $iv = (int)$cfg['SAMPLE_INTERVAL'];
+  $n = count($pts);
+  $sp = function (int $from, int $step) use ($pts, $n, $iv): int {
+    $m = null;
+    for ($k = 0, $j = $from; $k < 3 && $j >= 1 && $j < $n; $k++, $j += $step) $m = min($m ?? PHP_INT_MAX, $pts[$j][0] - $pts[$j - 1][0]);
+    return $m ?? $iv;
+  };
+  /* 3 or more spacings in a row of the same length (within 10%) are a schedule that was in force, not missed samples */
+  $run = function (int $i) use ($pts, $n): int {
+    $d = $pts[$i][0] - $pts[$i - 1][0]; $c = 1;
+    for ($j = $i - 1; $j >= 1 && abs(($pts[$j][0] - $pts[$j - 1][0]) - $d) <= $d / 10; $j--) $c++;
+    for ($j = $i + 1; $j < $n && abs(($pts[$j][0] - $pts[$j - 1][0]) - $d) <= $d / 10; $j++) $c++;
+    return $c;
+  };
+  $gaps = [];
+  for ($i = 1; $i < $n; $i++) {
+    [$t0, $f0, $a0] = $pts[$i - 1]; [$t1, $f1, $a1] = $pts[$i];
+    if ($t1 - $t0 >= max($min, 3 * $sp($i - 1, -1), 3 * $sp($i + 1, 1)) && $run($i) < 3 && !($boot !== null && $boot > $t0 && $boot < $t1)) $gaps[] = [$t0, $t1, $f0, $f1, $a0, $a1];
+  }
+  return [$gaps, $top];
 }
 
 function bh_assessments(array $cfg, array $plan, array $cfgErrors = []): array {
@@ -1162,11 +1368,37 @@ function bh_assessments(array $cfg, array $plan, array $cfgErrors = []): array {
     $add($share >= 0.15 ? 'watch' : 'ok', 'Shmem ' . bh_fmt($sh) . ' (' . round($share * 100) . '% of RAM).', 'Shared memory and tmpfs (RAM disks) cannot be freed by killing a process.', '/proc/meminfo Shmem');
   }
 
+  /* stalls: a gap in the samples with memory pressure on either side of it */
+  $when = fn(int $t) => date('M j H:i', $t);
+  $mins = fn(int $s) => $s >= 5400 ? sprintf('%.1f h', $s / 3600) : (int)round($s / 60) . ' minutes';
+  [$gaps, $top] = bh_gaps($cfg);
+  $incAll = array_values(array_filter(bh_kills(500), fn($r) => in_array($r['action'] ?? '', ['kill', 'would-kill', 'no-victim'], true)));
+  $stalled = false;
+  /* without PSI (Unraid 7.3 kernels have none) the memory sign is available memory under twice the early OOM threshold */
+  $low = 2 * min((int)($total * (int)$cfg['OOM_MIN_PCT'] / 100), (int)$cfg['OOM_MIN_MB'] * BH_MiB);
+  foreach ($gaps as [$g0, $g1, $fb, $fa, $ab, $aa]) {
+    $noPsi = $fb === null && $fa === null;
+    $short = $noPsi && $total > 0 && (($ab !== null && $ab < $low) || ($aa !== null && $aa < $low));
+    $hi = max((float)$fb, (float)$fa);
+    $end = null;
+    foreach ($incAll as $k) { $kt = strtotime((string)$k['time']); if ($kt !== false && $kt >= $g0 && $kt <= $g1 + 300 && ($end === null || $kt > $end['t'])) $end = $k + ['t' => $kt]; }
+    $span = 'No samples from ' . $when($g0) . ' to ' . $when($g1) . ' (' . $mins($g1 - $g0) . ')';
+    $psiTxt = $noPsi ? 'available memory was ' . ($ab === null ? 'not recorded' : bh_fmt($ab)) . ' before the gap and ' . ($aa === null ? 'not recorded' : bh_fmt($aa)) . ' after it (no PSI on this kernel)'
+      : 'memory pressure (PSI full avg10) was ' . ($fb === null ? 'not recorded' : sprintf('%.0f%%', $fb)) . ' before the gap and ' . ($fa === null ? 'not recorded' : sprintf('%.0f%%', $fa)) . ' after it';
+    $killTxt = $end ? '; ' . ($end['action'] === 'kill' ? 'a kill' : ($end['action'] === 'would-kill' ? 'a would-kill' : 'a no-victim')) . ' of ' . ($end['comm'] ?? '?') . ' (' . ($end['where'] ?? '?') . ') at ' . date('H:i', $end['t']) : '';
+    if ($short) { $stalled = true; $add('act', "Stall: $span; $psiTxt$killTxt. The server was most likely frozen for lack of memory: Bulkhead samples every " . $cfg['SAMPLE_INTERVAL'] . ' s and could not.', 'This kernel has no PSI, so the sign is available memory under ' . bh_fmt($low) . ' (twice the early OOM threshold) next to a gap in the samples (a gap across a boot is not counted).', bh_state('timeline.csv')); }
+    elseif ($hi >= 10) { $stalled = true; $add('act', "Stall: $span; $psiTxt$killTxt. The server was most likely frozen for lack of memory: Bulkhead samples every " . $cfg['SAMPLE_INTERVAL'] . ' s and could not.', 'PSI full is the share of time in which every task waited for memory; 10% or more next to a gap in the samples means the gap was a stall, not a stop of Bulkhead (a gap across a boot is not counted).', bh_state('timeline.csv') . ', /proc/pressure/memory'); }
+    elseif ($end) { $stalled = true; $add('watch', "Possible stall: $span$killTxt; $psiTxt.", 'A gap in the samples that ends with a kill, a would-kill or a no-victim: memory ran short around it.', bh_state('timeline.csv') . ', ' . bh_state('kills.csv')); }
+    else $add('info', "$span; $psiTxt. Bulkhead was stopped (an update or a restart of the daemon), or the server stalled.", 'Bulkhead samples every ' . $cfg['SAMPLE_INTERVAL'] . ' s; ' . ($noPsi ? 'plenty of available memory' : 'low pressure') . ' on both sides points to a stop of the daemon.', bh_state('timeline.csv'));
+  }
+  if (!$stalled && $top !== null && $top[0] >= 10) $add('watch', sprintf('Memory pressure (PSI full avg10) reached %.0f%% at %s in the last 24 h: for that share of time every task waited for memory.', $top[0], $when($top[1])), 'The highest PSI full avg10 sampled in the last 24 h; 10% or more is a server on the edge of stalling.', bh_state('timeline.csv'));
+
   /* Docker group */
   $d = $plan['docker'] ?? [];
   if (!empty($d['stats']['exists'])) {
     $cur = $d['stats']['current']; $max = $d['stats']['max']; $pk = $d['stats']['peak']; $tg = $d['target'];
-    $gl = array_filter(bh_csv('groups.csv', time() - 3600), fn($r) => $r['kind'] === 'docker');
+    $g1h = bh_csv('groups.csv', time() - 3600);
+    $gl = array_filter($g1h, fn($r) => $r['kind'] === 'docker');
     $gp = array_map(fn($r) => [(int)$r['time'], (int)$r['current']], array_values($gl));
     $gs = $gp && end($gp)[0] - $gp[0][0] >= 1800 ? bh_slope($gp) : null;   // under 30 minutes of samples a slope is noise
     $cap = is_int($max) ? $max : $tg;
@@ -1183,7 +1415,7 @@ function bh_assessments(array $cfg, array $plan, array $cfgErrors = []): array {
     if (($m['SwapTotal'] ?? 0) > 0 && ($d['stats']['swap_max'] ?? null) === 'max') $add('watch', 'Swap is on and the Docker group has no swap limit: containers can push host memory to swap instead of hitting the cap.', 'memory.swap.max is max.', '/sys/fs/cgroup/docker/memory.swap.max');
     /* the grower: container with the largest slope */
     $gc = [];
-    foreach (bh_csv('groups.csv', time() - 3600) as $r) if ($r['kind'] === 'container' && $r['current'] !== '') $gc[$r['name']][] = [(int)$r['time'], (int)$r['current']];
+    foreach ($g1h as $r) if ($r['kind'] === 'container' && $r['current'] !== '') $gc[$r['name']][] = [(int)$r['time'], (int)$r['current']];
     /* a container with its own template limit cannot grow past it; under 30 minutes of samples a slope is noise */
     $bounded = array_column(array_filter($plan['containers'] ?? [], fn($c) => ($c['own_limit'] ?? 0) > 0), 'name');
     $best = null;
@@ -1194,6 +1426,29 @@ function bh_assessments(array $cfg, array $plan, array $cfgErrors = []): array {
       if ($s !== null && $s > 128 * BH_MiB && ($best === null || $s > $best[1])) $best = [$n, $s, $span];
     }
     if ($best) $add('watch', "→ {$best[0]} is the grower: +" . bh_fmt((int)$best[1]) . '/h over the last ' . (int)round($best[2] / 60) . ' minutes.', 'Container with the largest least-squares slope of memory.current, among containers without their own limit, from at least 30 minutes of samples.', bh_state('groups.csv'));
+    /* the last 24 h: a runaway at night is gone from the last hour by the time the page is opened */
+    $ser = bh_group_series(time() - 86400);
+    $dk = $ser['docker']['docker'] ?? [];
+    $day = array_filter($ser['container'] ?? [], fn($n) => !in_array((string)$n, $bounded, true), ARRAY_FILTER_USE_KEY);
+    $top = null;
+    foreach ($day as $n => $p) {
+      $s = bh_steepest($p);
+      if ($s !== null && $s[0] > 128 * BH_MiB && ($top === null || $s[0] > $top[1][0])) $top = [(string)$n, $s, $p];
+    }
+    $peakOf = function (array $p): array { $b = $p[0]; foreach ($p as $x) if ($x[1] > $b[1]) $b = $x; return $b; };
+    if ($top !== null && !($best && (string)$best[0] === $top[0] && $top[1][2] >= time() - 1800)) {
+      [$pv, $pt] = [$peakOf($top[2])[1], $peakOf($top[2])[0]];
+      $add('watch', "In the last 24 h {$top[0]} grew fastest: +" . bh_fmt((int)$top[1][0]) . '/h from ' . $when($top[1][1]) . ' to ' . date('H:i', $top[1][2]) . '; its highest was ' . bh_fmt($pv) . ' at ' . $when($pt) . '.',
+        'The steepest least-squares slope of memory.current over any hour of the last 24 h (at least 30 minutes of samples), among containers without their own limit, and the highest sample of the same container.', bh_state('groups.csv'));
+    }
+    if ($dk) {
+      [$pt, $pv] = $peakOf($dk);
+      $s = bh_steepest($dk);
+      $near = is_int($cap) && $cap > 0 && $pv > 0.9 * $cap;
+      $add($near ? 'watch' : 'info', 'In the last 24 h Docker used at most ' . bh_fmt($pv) . ' (' . $when($pt) . ')' . (is_int($cap) && $cap > 0 ? ', ' . round(100 * $pv / $cap) . '% of the ' . (is_int($max) ? '' : 'would-be ') . 'cap as it is now (' . bh_fmt($cap) . ')' : '')
+        . ($s !== null && $s[0] > 128 * BH_MiB ? '; fastest growth +' . bh_fmt((int)$s[0]) . '/h from ' . $when($s[1]) . ' to ' . date('H:i', $s[2]) : '') . '.',
+        'The highest sampled memory.current of the docker cgroup in the last 24 h, and the steepest slope over any hour of it.', bh_state('groups.csv'));
+    }
   } else $add('info', 'Docker is not running: no Docker group to cap.', 'No /sys/fs/cgroup/docker.', '/sys/fs/cgroup/docker');
 
   /* containers held, plugins near cap */

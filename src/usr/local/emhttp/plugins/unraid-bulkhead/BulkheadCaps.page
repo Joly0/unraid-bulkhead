@@ -12,7 +12,7 @@ $view = ['cfg' => $d['cfg'], 'rec' => $d['rec'], 'caps' => $d['caps'], 'docker' 
 <link rel="stylesheet" href="/plugins/unraid-bulkhead/assets/bulkhead.css?v=<?=$bh_v?>">
 <div id="bh-caps" class="bh-app">
   <p class="bh-hint">A cap is the most memory a group may use (cgroup memory.max). When a group reaches its cap, the kernel reclaims and then kills inside that group only: the rest of the server keeps running. Bulkhead never writes a cap below what the group uses at that moment; it shows "held" instead.
-  Suggestions are the peak Bulkhead has seen times the factor on the Settings tab (<span id="bh-caps-factor"></span>), rounded up to 64 MiB. Under 24 hours of observation they are marked "too little data": a weekly job (backup, scan, library refresh) may not have run yet.</p>
+  Suggestions are the peak Bulkhead has seen times the factor on the Settings tab (<span id="bh-caps-factor"></span>), rounded up to 64 MiB. A peak within an hour of a kill, a would-kill or a no-victim (Kill log tab) is left out, and the suggestion says so: that peak is the runaway itself, and a cap above it would not stop the next one. Under 24 hours of observation they are marked "too little data": a weekly job (backup, scan, library refresh) may not have run yet.</p>
   <h3 class="bh-h">Docker as a whole</h3>
   <table class="bh-table" id="bh-caps-docker"><thead><tr><th>Uses now</th><th>Peak seen (observed)</th><th>Peak since Docker started</th><th>Cap in force</th><th>Cap setting</th><th>State</th><th>Suggestion</th></tr></thead><tbody></tbody></table>
   <h3 class="bh-h">Containers</h3>

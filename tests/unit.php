@@ -132,6 +132,7 @@ ok(bh_meminfo()['available'] === 2097152 * 1024 + 524288000 - 104857600, 'availa
 
 /* ---- observe: the plan, nothing written ---- */
 [$cfg] = bh_config();
+$cfg['DOCKER_CAP'] = '75%';   // these tests were written for the fixed share; auto has its own below
 bh_caps_write(['containers' => ['web' => '512M', 'bad name!' => '1G'], 'plugins' => ['foo' => '1G']]);
 $caps = bh_caps();
 ok($caps['containers'] === ['web' => '512M'] && $caps['plugins'] === ['foo' => '1G'], 'caps.json: invalid names dropped');
@@ -219,6 +220,7 @@ put('/sys/devices/system/cpu/isolated', "\n");
 
 /* ---- sampling ---- */
 [$cfg] = bh_config();
+$cfg['DOCKER_CAP'] = '75%';
 $plan = bh_apply($cfg, $caps);
 bh_sample($cfg, $plan);
 ok(is_file(bh_state('timeline.csv')) && count(file(bh_state('timeline.csv'))) === 2, 'timeline: header + 1 row');
@@ -351,6 +353,165 @@ $rows = "time,kind,name,current,max,peak,oom,oom_kill,high,max_events,basis\n";
 for ($i = 0; $i <= 10; $i += 2) $rows .= (time() - 600 + $i * 60) . ",container,web," . (100 * $M + $i * 50 * $M) . ",max,,0,0,0,0,\n";
 put('/var/lib/unraid-bulkhead/groups.csv', $rows);
 ok(!array_filter(bh_assessments($cfg, $planG), fn($a) => strpos($a['text'], 'is the grower') !== false), 'grower: 10 minutes of samples name nobody');
+
+/* ---- what the forum 201592 replay found missing (2026-12-16) ---- */
+$has = fn(string $f) => function_exists($f);
+$memWas = get('/proc/meminfo');
+$cfgA = $cfg; $cfgA['DOCKER_CAP'] = 'auto';
+/* 6: the default Docker cap knows about Shmem */
+ok(bh_schema()['DOCKER_CAP'][0] === 'auto' && bh_validate('DOCKER_CAP', 'auto') === 'auto' && bh_validate('DOCKER_CAP', 'AUTO') === 'auto', 'docker cap: auto is the default and a valid value');
+put('/proc/meminfo', "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\nShmem: 4194304 kB\nSUnreclaim: 262144 kB\nKernelStack: 0 kB\nPageTables: 0 kB\nPercpu: 0 kB\nSwapTotal: 0 kB\n");
+put('/sys/fs/cgroup/docker/memory.stat', "anon 1000\nshmem 1073741824\nslab_unreclaimable 0\n");
+$au = $has('bh_docker_auto') ? bh_docker_auto(16 * $G, null, $cfgA) : null;
+ok(($au['target'] ?? 0) === (int)(10.25 * $G) && bh_docker_target($cfgA, 16 * $G) === (int)(10.25 * $G), 'auto: 16G - 3G Shmem outside Docker - 256M kernel - 1.6G reserve - 0.8G kill threshold = 10.35G, in whole 256 MiB 10.25G (75% would be 12G): ' . ($au['why'] ?? 'none'));
+ok(strpos($au['why'] ?? '', '3.0 GiB Shmem outside Docker') !== false && strpos($au['why'] ?? '', '1.6 GiB reserve for the host') !== false && strpos($au['why'] ?? '', '819 MiB kill threshold') !== false, 'auto: the reason names each part');
+put('/sys/fs/cgroup/docker/memory.stat', "anon 1000\nshmem 0\n");
+ok(($has('bh_docker_auto') ? bh_docker_auto(16 * $G, null, $cfgA)['target'] : 0) === (int)(9.25 * $G), 'auto: Shmem charged to Docker is inside its usage already and is not taken off twice (with no Docker shmem 1G less: 9.25G)');
+put('/proc/meminfo', "MemTotal: 16777216 kB\nShmem: 102400 kB\n");
+ok(($has('bh_docker_auto') ? bh_docker_auto(16 * $G, null, $cfgA)['target'] : 0) === 12 * $G, 'auto: little Shmem, 75% of RAM is the smaller and is used');
+put('/proc/meminfo', "MemTotal: 16777216 kB\nShmem: 14680064 kB\n");
+ok(($has('bh_docker_auto') ? bh_docker_auto(16 * $G, null, $cfgA)['target'] : 0) === 4 * $G, 'auto: never under a quarter of RAM');
+/* review 2026-12-16: the quarter floor is not rounded down under a quarter, and VM memory is taken off once */
+put('/proc/meminfo', "MemTotal: 16252928 kB\nShmem: 14680064 kB\n");
+ok(($has('bh_docker_auto') ? bh_docker_auto(15.5 * $G, null, $cfgA)['target'] : 0) === 4 * $G, 'auto: 15.5 GiB RAM: the quarter (3.875 GiB) rounds up to 4 GiB, not down to 3.75 GiB');
+put('/proc/meminfo', "MemTotal: 16777216 kB\nShmem: 4194304 kB\nSUnreclaim: 262144 kB\n");
+put('/sys/fs/cgroup/machine/memory.current', (string)(2 * $G));
+put('/sys/fs/cgroup/machine/memory.stat', "anon 0\nshmem " . (2 * $G) . "\nslab_unreclaimable 0\n");
+$av = $has('bh_docker_auto') ? bh_docker_auto(16 * $G, null, $cfgA) : [];
+ok(($av['target'] ?? 0) === (int)(9.25 * $G) && ($av['vms'] ?? 0) === 2 * $G && ($av['shmem'] ?? 0) === 2 * $G, 'auto: a VM backed by 2 GiB of shared memory is in Shmem and in the VMs, and taken off once (16 - 2 Shmem - 0.25 - 2 VMs - 1.6 - 0.8): ' . ($av['why'] ?? 'none'));
+@unlink("$R/sys/fs/cgroup/machine/memory.current"); @unlink("$R/sys/fs/cgroup/machine/memory.stat"); @rmdir("$R/sys/fs/cgroup/machine");
+put('/proc/meminfo', $memWas . "\n");
+put('/sys/fs/cgroup/docker/memory.stat', "anon 1000\n");
+$planA = bh_apply($cfgA, $caps);
+ok($planA['docker']['target'] === ($has('bh_docker_auto') ? bh_docker_auto(4 * $G, null, $cfgA)['target'] : -1) && ($planA['docker']['basis'] ?? '') !== '', 'the plan carries the auto cap and its reason');
+put('/boot/config/plugins/unraid-bulkhead/bulkhead.cfg', "DOCKER_CAP=\"75%\"\n");
+ok(bh_config()[0]['DOCKER_CAP'] === '75%' && bh_docker_target(bh_config()[0], 4 * $G) === (int)(4 * $G * 0.75), 'a saved 75% stays 75%');
+bh_config_write(['OOM_MODE' => 'observe']);
+
+/* 7: a peak that came with a kill or a would-kill is left out of the suggestion */
+$killsWas = (string)@file_get_contents(bh_state('kills.csv')); $peaksWas = (string)@file_get_contents(bh_state('peaks.json'));
+$kt = intdiv(time() - 6 * 3600, 3600) * 3600 + 1560;   // a kill 6 h ago, 26 minutes into the hour
+$khead = "time,action,pid,comm,exe,rss_kB,oom_score,cgroup,container_id,available_kB,threshold_kB,MemAvailable_kB,Shmem_kB,snapshot,note\n";
+file_put_contents(bh_state('kills.csv'), $khead . date('Y-m-d H:i:s', $kt) . ",would-kill,800,runaway,/x,7000000,900,/docker/$ID,$ID,100,200,90,10,,\n");
+$hours = []; for ($h = intdiv($kt, 3600) * 3600 - 20 * 3600; $h <= intdiv($kt, 3600) * 3600 + 3 * 3600; $h += 3600) $hours[$h] = 200 * $M;
+$hours[intdiv($kt, 3600) * 3600] = 2 * $G; $hours[intdiv($kt, 3600) * 3600 - 3600] = 1500 * $M;
+$dhours = array_map(fn($v) => $v * 2, $hours); $dhours[intdiv($kt, 3600) * 3600] = 3900 * $M;
+$peaks = ['container:web' => ['peak' => 2 * $G, 'peak_at' => $kt - 60, 'first' => $kt - 20 * 3600, 'samples' => 1400, 'interval' => 60, 'last' => time(), 'daily' => [], 'hourly' => $hours],
+          'docker:docker' => ['peak' => 3900 * $M, 'peak_at' => $kt - 60, 'first' => $kt - 20 * 3600, 'samples' => 1400, 'interval' => 60, 'last' => time(), 'daily' => [], 'hourly' => $dhours]];
+bh_write_json(bh_state('peaks.json'), $peaks);
+$planR = bh_apply($cfg, $caps);
+$recR = bh_recommendations($cfg, $planR);
+$rw = array_values(array_filter($recR['containers'], fn($r) => $r['name'] === 'web'))[0];
+ok($rw['suggest'] === bh_recommend(200 * $M, 1.5), 'suggestion: the hours around the would-kill (2G, and 1.5G the hour before) are left out, 200M x 1.5: ' . bh_fmt($rw['suggest']));
+ok(strpos($rw['reason'], 'left out: the peak 2.0 GiB of ' . date('M j H:i', $kt - 60)) !== false && strpos($rw['reason'], 'would-kill (' . date('M j H:i', $kt) . ')') !== false, 'the reason says what was left out and why: ' . $rw['reason']);
+ok(strpos($rw['reason'], 'left out: memory.peak since start 300 MiB') !== false, 'memory.peak since start carries no time: above the clean peak with an incident on record, it is left out too, and said');
+ok(($recR['docker']['suggest'] ?? 0) === bh_recommend(400 * $M, 1.5) && strpos($recR['docker']['reason'] ?? '', 'left out: the peak 3.8 GiB') !== false, 'docker suggestion: the same, from the hours without an incident: ' . ($recR['docker']['reason'] ?? ''));
+$peaks['container:web']['hourly'] = array_map(fn($v) => 400 * $M, $hours); $peaks['container:web']['hourly'][intdiv($kt, 3600) * 3600] = 2 * $G;
+bh_write_json(bh_state('peaks.json'), $peaks);
+$rw = array_values(array_filter(bh_recommendations($cfg, $planR)['containers'], fn($r) => $r['name'] === 'web'))[0];
+ok($rw['suggest'] === bh_recommend(400 * $M, 1.5) && strpos($rw['reason'], 'memory.peak since start') === false, 'memory.peak since start below the clean peak changes nothing: ' . $rw['reason']);
+$peaks['container:web']['hourly'] = []; $peaks['container:web']['daily'] = [date('Y-m-d', $kt - 3 * 86400) => 900 * $M, date('Y-m-d', $kt) => 2 * $G];
+bh_write_json(bh_state('peaks.json'), $peaks);
+$rw = array_values(array_filter(bh_recommendations($cfg, $planR)['containers'], fn($r) => $r['name'] === 'web'))[0];
+ok($rw['suggest'] === bh_recommend(900 * $M, 1.5), 'a record from before the hourly maxima: the days without an incident count: ' . bh_fmt($rw['suggest']));
+file_put_contents(bh_state('kills.csv'), $khead . date('Y-m-d H:i:s', $kt - 5 * 3600) . ",would-kill,800,runaway,/x,7000000,900,/,,100,200,90,10,,\n");
+$peaks['container:web']['hourly'] = $hours; bh_write_json(bh_state('peaks.json'), $peaks);
+$rw = array_values(array_filter(bh_recommendations($cfg, $planR)['containers'], fn($r) => $r['name'] === 'web'))[0];
+ok($rw['suggest'] === bh_recommend(2 * $G, 1.5) && strpos($rw['reason'], 'left out') === false, 'control: a would-kill 5 h before the peak leaves the peak in');
+/* review 2026-12-16: an incident at 23:50 runs into the next day; that day's maximum is left out too */
+$km = strtotime(date('Y-m-d', time() - 5 * 86400) . ' 23:50:00');
+$cp = bh_clean_peak(['peak' => 2 * $G, 'peak_at' => $km - 60, 'hourly' => [], 'daily' => [date('Y-m-d', $km - 2 * 86400) => 900 * $M, date('Y-m-d', $km) => 2 * $G, date('Y-m-d', $km + 3600) => 1800 * $M]], [$km]);
+ok($cp[0] === 900 * $M, 'a would-kill at 23:50: the next day\'s maximum (its tail after midnight) is left out as well: ' . bh_fmt($cp[0]));
+file_put_contents(bh_state('kills.csv'), $killsWas); file_put_contents(bh_state('peaks.json'), $peaksWas);
+bh_sample($cfg, $planR);
+$pk = bh_read_json(bh_state('peaks.json'));
+ok(isset($pk['container:web']['hourly'][intdiv(time(), 3600) * 3600]), 'sampling keeps the highest value of each hour');
+
+/* 5: the last 24 h, not only the last hour */
+$gh = "time,kind,name,current,max,peak,oom,oom_kill,high,max_events,basis\n";
+$rows = $gh; $t0 = time() - 20 * 3600;
+for ($i = 0; $i <= 20 * 60; $i += 2) {
+  $t = $t0 + $i * 60;
+  $web = $i <= 60 ? 1 * $G + (int)($i / 60 * 4 * $G) : ($i <= 70 ? 5 * $G : 1 * $G);   // 1G to 5G within the first hour, then back down
+  $rows .= "$t,container,web,$web,max,,0,0,0,0,\n$t,container,db," . (100 * $M + $i * 20 * $M) . ",max,,0,0,0,0,\n$t,docker,docker," . ($web + 200 * $M) . ",max,,0,0,0,0,\n";
+}
+put('/var/lib/unraid-bulkhead/groups.csv', $rows);
+$as = bh_assessments($cfg, $planR);
+$d24 = array_values(array_filter($as, fn($a) => strpos($a['text'], 'In the last 24 h web grew fastest') !== false));
+ok(count($d24) === 1 && strpos($d24[0]['text'], '+4.0 GiB/h from ' . date('M j H:i', $t0) . ' to ' . date('H:i', $t0 + 3600)) !== false && strpos($d24[0]['text'], 'at ' . date('M j H:i', $t0 + 3600)) !== false && strpos($d24[0]['text'], 'its highest was 5.0 GiB') !== false, 'the 24 h view names the night\'s grower with its hour and its peak; db (own limit) is skipped: ' . ($d24[0]['text'] ?? 'none'));
+ok(!array_filter($as, fn($a) => strpos($a['text'], 'is the grower') !== false), 'the last hour alone names nobody (the control the 24 h view is for)');
+$dd = array_values(array_filter($as, fn($a) => strpos($a['text'], 'In the last 24 h Docker used at most 5.2 GiB') !== false));
+ok(count($dd) === 1 && strpos($dd[0]['text'], 'fastest growth +4.0 GiB/h') !== false, 'the 24 h view gives Docker\'s highest use and its fastest hour: ' . ($dd[0]['text'] ?? 'none'));
+/* review 2026-12-16 (declined: windows shorter than the hour): a step, such as a transcode starting, must not outrank an hour-long climb */
+$pts = []; $tb = time() - 8 * 3600;
+for ($i = 0; $i <= 420; $i += 2) $pts[] = [$tb + $i * 60, $i < 60 ? (int)(0.4 * $G) : ($i < 180 ? (int)(3.6 * $G) : ($i < 360 ? (int)(0.4 * $G) : (int)(0.4 * $G + ($i - 360) / 60 * 6.6 * $G)))];
+$sp = bh_steepest($pts);
+ok($sp !== null && $sp[2] === $tb + 420 * 60 && abs($sp[0] - 6.6 * $G) < 0.05 * 6.6 * $G, 'steepest: the hour-long climb of 6.6 GiB is named, not the 3.2 GiB step: ' . ($sp ? bh_fmt((int)$sp[0]) . '/h to ' . date('H:i', $sp[2]) : 'none'));
+/* review 2026-12-16: the % names the cap it is compared with */
+ok(count($dd) === 1 && strpos($dd[0]['text'], 'cap as it is now') !== false, 'the 24 h percentage says it is of the cap as it is now');
+/* review 2026-12-16: a day at 10 s with 50 containers is read in one pass, not held as rows */
+$big = fopen("$R/var/lib/unraid-bulkhead/groups.csv", 'w'); fwrite($big, $gh); $tb = time() - 86400 + 60;
+for ($t = $tb; $t < time(); $t += 10) { $o = ''; for ($c = 0; $c < 50; $c++) $o .= "$t,container,c$c," . (100 * $M + $c * $M) . ",max,,0,0,0,0,\n"; fwrite($big, $o . "$t,docker,docker," . (6 * $G) . ",max,,0,0,0,0,\n"); }
+fclose($big);
+if (function_exists('memory_reset_peak_usage')) memory_reset_peak_usage();
+$m0 = memory_get_usage(); $as = bh_assessments($cfg, $planR); $mp = memory_get_peak_usage() - $m0;
+ok($mp < 96 * $M && array_filter($as, fn($a) => strpos($a['text'], 'In the last 24 h Docker used at most 6.0 GiB') !== false), 'a day of samples at 10 s for 50 containers (' . round(filesize("$R/var/lib/unraid-bulkhead/groups.csv") / $M) . ' MiB) is assessed in ' . round($mp / $M) . ' MiB of PHP memory');
+$t0 = time() - 2400; $rows = $gh;
+for ($i = 0; $i <= 40; $i += 5) $rows .= ($t0 + $i * 60) . ",container,web," . (100 * $M + $i * 10 * $M) . ",max,,0,0,0,0,\n";
+put('/var/lib/unraid-bulkhead/groups.csv', $rows);
+$as = bh_assessments($cfg, $planR);
+ok(count(array_filter($as, fn($a) => strpos($a['text'], 'is the grower') !== false)) === 1 && !array_filter($as, fn($a) => strpos($a['text'], 'grew fastest') !== false), 'growth still going on is said once, by the last-hour line');
+
+/* 8: a stall: a gap in the samples with memory pressure next to it */
+$th = "time,MemTotal,MemAvailable,available,Shmem,Cached,SwapTotal,SwapFree,ARC,psi_some10,psi_full10,oomd_mode\n";
+$tl = function (array $parts) use ($th) { $o = $th; foreach ($parts as [$from, $to, $psi]) for ($t = $from; $t <= $to; $t += 60) $o .= "$t,1,1,1,1,1,0,0,0," . ($psi * 2) . ",$psi,observe\n"; return $o; };
+$g0 = time() - 4 * 3600; $g1 = time() - 2 * 3600;
+put('/var/lib/unraid-bulkhead/timeline.csv', $tl([[time() - 6 * 3600, $g0, 45], [$g1, time() - 30, 0]]));
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'Stall: No samples from ' . date('M j H:i', $g0) . ' to ' . date('M j H:i', $g1)) !== false));
+ok(count($st) === 1 && $st[0]['lvl'] === 'act' && strpos($st[0]['text'], '(2.0 h)') !== false && strpos($st[0]['text'], 'was 45% before the gap') !== false, 'a 2 h gap after PSI full 45% is a stall, act: ' . ($st[0]['text'] ?? 'none'));
+$killsWas = (string)@file_get_contents(bh_state('kills.csv'));
+file_put_contents(bh_state('kills.csv'), $khead . date('Y-m-d H:i:s', $g1 - 30) . ",kill,800,runaway,/x,7000000,900,/docker/$ID,$ID,100,200,90,10,,\n");
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'Stall:') !== false));
+ok(count($st) === 1 && strpos($st[0]['text'], 'a kill of runaway (container web) at ' . date('H:i', $g1 - 30)) !== false, 'the kill that ended it is named');
+put('/var/lib/unraid-bulkhead/timeline.csv', $tl([[time() - 6 * 3600, $g0, 1], [$g1, time() - 30, 0]]));
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false));
+ok(count($st) === 1 && $st[0]['lvl'] === 'watch' && strpos($st[0]['text'], 'Possible stall') !== false, 'low pressure, but a kill at its end: a possible stall, watch');
+file_put_contents(bh_state('kills.csv'), $killsWas);
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false));
+ok(count($st) === 1 && $st[0]['lvl'] === 'info' && strpos($st[0]['text'], 'Bulkhead was stopped') !== false, 'low pressure and no kill: a stop of the daemon, info');
+/* a kernel without PSI (Unraid 7.3: NA in the file): available memory next to the gap is the sign */
+$tn = function (array $parts) use ($th) { $o = $th; foreach ($parts as [$from, $to, $av]) for ($t = $from; $t <= $to; $t += 60) $o .= "$t,1,$av,$av,1,1,0,0,0,NA,NA,observe\n"; return $o; };
+put('/var/lib/unraid-bulkhead/timeline.csv', $tn([[time() - 6 * 3600, $g0, 100 * $M], [$g1, time() - 30, 2 * $G]]));
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false));
+ok(count($st) === 1 && $st[0]['lvl'] === 'act' && strpos($st[0]['text'], 'available memory was 100 MiB before the gap') !== false && strpos($st[0]['text'], 'no PSI on this kernel') !== false, 'no PSI: 100 MiB available before a 2 h gap is a stall, act: ' . ($st[0]['text'] ?? 'none'));
+put('/var/lib/unraid-bulkhead/timeline.csv', $tn([[time() - 6 * 3600, $g0, 2 * $G], [$g1, time() - 30, 2 * $G]]));
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false));
+ok(count($st) === 1 && $st[0]['lvl'] === 'info', 'control: no PSI and 2 GiB available on both sides: a stop of the daemon, info');
+/* review 2026-12-16: after SAMPLE_INTERVAL went from 3600 to 60, the older hourly samples are not gaps */
+$tv = $th; for ($t = time() - 20 * 3600; $t < time() - 3 * 3600; $t += 3600) $tv .= "$t,1,1,1,1,1,0,0,0,NA,NA,observe\n";
+for ($t = time() - 3 * 3600; $t <= time() - 30; $t += 60) $tv .= "$t,1,1,1,1,1,0,0,0,NA,NA,observe\n";
+put('/var/lib/unraid-bulkhead/timeline.csv', $tv);
+ok(!array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false), 'samples an hour apart from before an interval change are not gaps');
+/* review 2026-12-16 (second pass): two gaps close together are both gaps; neither is the other's spacing */
+$tb = time() - 3 * 3600; $tv = $th;
+foreach ([0, 60, 660, 1260, 1320] as $o) $tv .= ($tb + $o) . ",1,1,1,1,1,0,0,0,90,45,observe\n";
+put('/var/lib/unraid-bulkhead/timeline.csv', $tv);
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false));
+ok(count($st) === 2 && $st[0]['lvl'] === 'act' && $st[1]['lvl'] === 'act', 'two 10-minute gaps next to each other with PSI full 45% are two stalls: ' . count($st));
+/* review 2026-12-16 (third pass): three 600 s spacings in a row were a schedule in force (two settings changes), not gaps */
+$tv = $th;
+foreach ([0, 60, 660, 1260, 1860, 1920] as $o) $tv .= ($tb + $o) . ",1,1,1,1,1,0,0,0,90,45,observe\n";
+put('/var/lib/unraid-bulkhead/timeline.csv', $tv);
+ok(!array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false), 'three 600 s spacings in a row are a sampling schedule, not three stalls');
+put('/var/lib/unraid-bulkhead/timeline.csv', $tn([[time() - 6 * 3600, $g0, 2 * $G], [$g1, time() - 30, 2 * $G]]));   // the 2 h gap again, for the boot check
+put('/proc/uptime', (time() - $g0 - 600) . ".00 1.00\n");
+ok(!array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples from') !== false), 'a gap across a boot is not a stall');
+put('/proc/uptime', "100000.00 1.00\n");
+put('/var/lib/unraid-bulkhead/timeline.csv', $tl([[time() - 6 * 3600, time() - 3 * 3600, 0], [time() - 3 * 3600 + 60, time() - 3 * 3600 + 60, 30], [time() - 3 * 3600 + 120, time() - 30, 0]]));
+$st = array_values(array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'reached 30%') !== false));
+ok(count($st) === 1 && $st[0]['lvl'] === 'watch' && !array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples') !== false), 'pressure without a gap: watch, with its time');
+put('/var/lib/unraid-bulkhead/timeline.csv', $tl([[time() - 6 * 3600, time() - 30, 0]]));
+ok(!array_filter(bh_assessments($cfg, $planR), fn($a) => strpos($a['text'], 'No samples') !== false || strpos($a['text'], 'reached') !== false), 'control: steady samples, no pressure: nothing said');
 
 /* oomd arguments */
 $cfg['OOM_PROTECT_EXTRA'] = 'plex'; $cfg['PROTECT_VMS'] = 'yes';
