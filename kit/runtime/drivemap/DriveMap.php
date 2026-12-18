@@ -34,7 +34,7 @@
 if (!class_exists('DriveMap')) {
 
 class DriveMap {
-  const VERSION = '2026.12.06';
+  const VERSION = '2026.12.12b';   // names the cache file: changes whenever a record of the same server would come out different
   const CACHE_SECONDS = 30;
   const SKIP = '/^(loop|ram|zram|nbd|sr|fd)\d/';
 
@@ -44,6 +44,8 @@ class DriveMap {
   private $index = [];
   private $btrfs = [];
   private $uids = [];
+  private $btrfsParts = [];   // member partition => fsid
+  private $placed = [];       // the index entries withPlaces() added
   private $places = [];
   private $traceOn = false;
   private $trace = [];
@@ -61,7 +63,7 @@ class DriveMap {
   }
 
   /* Forget what was read, so the next call reads the server again. A long-running process calls this now and then. */
-  public function refresh(): void { $this->drives = null; $this->index = []; $this->btrfs = []; $this->uids = []; }
+  public function refresh(): void { $this->drives = null; $this->index = []; $this->btrfs = []; $this->uids = []; $this->btrfsParts = []; $this->placed = []; }
 
   public function drives(): array { $this->load(); return $this->drives; }
 
@@ -126,17 +128,25 @@ class DriveMap {
   }
 
   /* Bays from DriveEnclosures::place() ([drive key => place]) become names of their drives: the bay ("HDD3") when the
-   * profile knows it, and the place's label. Bays are names of a position, so they follow the slot in the case. */
+   * profile knows it, and the place's label. Bays are names of a position, so they follow the slot in the case. The
+   * bays of an earlier call are dropped first: a bay names the drive that is in it now. */
   public function withPlaces(array $places): self {
     $this->load();
+    foreach ($this->placed as $e) {
+      $left = array_values(array_filter($this->index[$e[0]] ?? [], function ($x) use ($e) { return $x !== [$e[1], 'unraid']; }));
+      if ($left) $this->index[$e[0]] = $left; else unset($this->index[$e[0]]);
+    }
+    $this->placed = [];
     foreach ($this->drives as $i => &$d) {
+      $d['aliases'] = array_values(array_filter($d['aliases'], function ($a) { return !in_array($a['type'], ['bay', 'bay_label'], true); }));
+      $d['bay'] = '';
       $p = $places[$d['key']] ?? null;
       if ($p === null) continue;
       $src = 'enclosure profile ' . ($p['profile'] ?? '?') . (empty($p['confirmed']) ? ' (cabling not confirmed)' : '');
       foreach (array_filter([(string)($p['bay'] ?? ''), (string)($p['label'] ?? '')]) as $n => $name) {
         $d['aliases'][] = ['name' => $name, 'type' => $n === 0 && ($p['bay'] ?? '') !== '' ? 'bay' : 'bay_label', 'source' => $src, 'changes' => 'port'];
         $k = self::key($name);
-        if (!in_array([$i, 'unraid'], $this->index[$k] ?? [], true)) $this->index[$k][] = [$i, 'unraid'];
+        if (!in_array([$i, 'unraid'], $this->index[$k] ?? [], true)) { $this->index[$k][] = [$i, 'unraid']; $this->placed[] = [$k, $i]; }
       }
       $d['bay'] = (string)($p['bay'] ?? '');
     }
@@ -158,7 +168,7 @@ class DriveMap {
       $hits[] = ['name' => $name, 'drive' => $d];
     };
     $fs = null;
-    if (preg_match('/\(device ([a-z0-9]+)\)/', $text, $m)) { $d = $this->lookup($m[1]); $fs = $d['btrfs']['fsid'] ?? null; }
+    if (preg_match('/\(device ([a-z0-9]+)\)/', $text, $m)) { $d = $this->lookup($m[1]); $fs = $this->btrfsParts[$m[1]] ?? ($d['btrfs']['fsid'] ?? null); }
     if (preg_match('/\bfsid[ =:]+([0-9a-f]{8}-[0-9a-f-]{27})/i', $text, $m)) $fs = strtolower($m[1]);
     preg_match_all('#[A-Za-z0-9_./:+-]+#', $text, $tok, PREG_OFFSET_CAPTURE);
     $words = $tok[0];
@@ -202,10 +212,12 @@ class DriveMap {
     if ($this->drives !== null) return;
     $cached = $this->readCache();
     if ($cached === null) {
+      $stamp = $this->stamp();   // before the reading: what changes while the map is read makes this cache stale, not current
       $cached = $this->build();
-      $this->writeCache($cached);
+      $this->writeCache($cached, $stamp);
     }
     $this->drives = $cached['drives']; $this->index = $cached['index']; $this->btrfs = $cached['btrfs']; $this->uids = $cached['uids'];
+    $this->btrfsParts = $cached['btrfs_parts'] ?? []; $this->placed = [];
   }
 
   private function build(): array {
@@ -225,28 +237,50 @@ class DriveMap {
     $this->fromUnraid($drives, $byDev);
     $this->fromMdstat($drives, $byDev);
     $this->fromDeviceMapper($drives, $byDev);
-    $btrfs = $this->fromBtrfs($drives, $byDev);
+    $parts = [];
+    $btrfs = $this->fromBtrfs($drives, $byDev, $parts);
     $this->fromZfs($drives, $byDev);
     foreach ($drives as &$d) $d['key'] = $d['unraid_id'] !== '' ? $d['unraid_id'] : ($d['serial'] !== '' ? $d['serial'] : $d['device']);
     unset($d);
-    self::uids($drives);
+    // Clones and some USB bridges report one id for two drives: those drives are keyed by their kernel name. A kernel name
+    // can in turn be another drive's serial; that drive then takes its own kernel name too, until no key is shared
+    // (kernel names are unique, so each round leaves one drive fewer to move).
+    for ($round = 0; $round <= count($drives); $round++) {
+      $shared = array_count_values(array_map('strval', array_column($drives, 'key')));
+      $moved = false;
+      foreach ($drives as &$d) if ($shared[(string)$d['key']] > 1 && $d['key'] !== $d['device']) { $d['key'] = $d['device']; $moved = true; }
+      unset($d);
+      if (!$moved) break;
+    }
+    $before = self::uids($drives);
     $index = []; $uids = [];
     foreach ($drives as $i => &$d) {
       $d['aliases'] = self::aliasList($d);
       $uids[strtolower($d['uid'])] = $i;
+      if (isset($before[$i])) {   // what a plugin stored under the earlier id is still this drive's
+        $uids[strtolower($before[$i])] = $i;
+        $d['aliases'][] = ['name' => $before[$i], 'type' => 'uid_before', 'source' => 'DriveMap: the uid of earlier versions', 'changes' => strpos($before[$i], 'dev:') === 0 ? 'boot' : 'drive', 'own' => true];   // a kernel name can change at boot
+        $index[self::key($before[$i])][] = [$i, 'id'];
+      }
       foreach (self::names($d) as $nk) {
         $k = self::key($nk[0]);
         if ($k !== '' && !in_array([$i, $nk[1]], $index[$k] ?? [], true)) $index[$k][] = [$i, $nk[1]];
       }
     }
     unset($d);
-    return ['version' => self::VERSION, 'built' => time(), 'drives' => $drives, 'index' => $index, 'btrfs' => $btrfs, 'uids' => $uids];
+    foreach ($btrfs as $fsid => $ids) foreach ($ids as $devid => $i) {   // a drive in more than one btrfs: the record holds one, each is a name
+      if (($drives[$i]['btrfs']['fsid'] ?? '') === (string)$fsid) continue;
+      $name = "btrfs:$fsid:$devid";
+      $drives[$i]['aliases'][] = ['name' => $name, 'type' => 'btrfs_devid', 'source' => 'btrfs filesystem show --mounted --raw', 'changes' => 'format', 'own' => true];
+      if (!in_array([$i, 'id'], $index[self::key($name)] ?? [], true)) $index[self::key($name)][] = [$i, 'id'];
+    }
+    return ['version' => self::VERSION, 'built' => time(), 'drives' => $drives, 'index' => $index, 'btrfs' => $btrfs, 'uids' => $uids, 'btrfs_parts' => $parts];
   }
 
   /* The fields of a drive record. Empty string or empty list when unknown. */
   public static function record(): array {
     return [
-      'key' => '',            // id of the record within one server: Unraid's id, else the serial, else the kernel name
+      'key' => '',            // id of the record within one server: Unraid's id, else the serial, else the kernel name (also when two drives share the id)
       'uid' => '',            // the drive's own id, the same on every port, slot and boot: wwn:0x..., nguid:..., eui:..., ms:MODEL_SERIAL, else dev:sdX
       'uid_stable' => false,  // false when uid is only the kernel name (no WWN, no serial, or one shared by two drives)
       'slot' => '',           // Unraid slot: parity, parity2, disk1, cache, cache2, flash, or devN for unassigned
@@ -277,7 +311,7 @@ class DriveMap {
       'part_links' => [],     // the links of its partitions: ata-..._SERIAL-part1, by-uuid and by-partuuid ids
       'fs' => '', 'fs_uuid' => '', 'fs_label' => '',   // fs: Unraid's file system of the slot, else what lsblk sees
       'encrypted' => false,
-      'btrfs' => null,        // ['fsid' => ..., 'devid' => 2, 'label' => ..., 'dev_uuid' => ...]
+      'btrfs' => null,        // ['fsid' => ..., 'devid' => 2, 'label' => ..., 'dev_uuid' => ...]; partitions in two btrfs: the one listed last
       'zfs' => null,          // ['pool' => ..., 'guid' => decimal, 'guid_hex' => 0x...]
       'bay' => '',            // set by withPlaces()
       'sources' => [],        // where model, serial and wwn came from: field => source
@@ -352,8 +386,10 @@ class DriveMap {
   /* The drive's own id. A WWN (NAA, 16 or 32 hex digits) is written into the drive and is the same behind every
    * controller; an NVMe namespace has NGUID or EUI-64 instead. Without one: model and serial, the model as udev or lsblk
    * report it in full (sysfs's SCSI model is cut to 16 characters). An id that is all zeros, or that two drives of this
-   * server share (cheap USB bridges and clones report one for all), is not used. */
-  private static function uids(array &$drives): void {
+   * server share (cheap USB bridges and clones report one for all), is not used. An NVMe drive reports its EUI-64 in
+   * two places (sysfs and, as eui.<id>, the WWN): that is one id of one drive. Earlier versions counted it twice and
+   * passed it over; the id such a drive had then is returned ([drive index => id]) and still answers. */
+  private static function uids(array &$drives): array {
     $cand = [];
     foreach ($drives as $i => $d) {
       $c = [];
@@ -368,8 +404,12 @@ class DriveMap {
         $c[] = ['ms:' . preg_replace('/\s+/', '_', trim($d['model'])) . '_' . preg_replace('/\s+/', '_', trim($d['serial'])), 'model ' . ($d['sources']['model'] ?? '') . ' + serial ' . ($d['sources']['serial'] ?? '')];
       $cand[$i] = $c;
     }
-    $count = [];
-    foreach ($cand as $c) foreach ($c as $x) $count[strtolower($x[0])] = ($count[strtolower($x[0])] ?? 0) + 1;
+    $count = []; $listed = [];
+    foreach ($cand as $c) {
+      foreach ($c as $x) $listed[strtolower($x[0])] = ($listed[strtolower($x[0])] ?? 0) + 1;
+      foreach (array_unique(array_map(function ($x) { return strtolower($x[0]); }, $c)) as $k) $count[$k] = ($count[$k] ?? 0) + 1;
+    }
+    $before = [];
     foreach ($drives as $i => &$d) {
       $d['uid'] = 'dev:' . $d['device']; $d['uid_stable'] = false; $d['sources']['uid'] = 'kernel name (no unique WWN or serial)';
       foreach ($cand[$i] as $x) {
@@ -377,8 +417,12 @@ class DriveMap {
         $d['uid'] = $x[0]; $d['uid_stable'] = true; $d['sources']['uid'] = $x[1];
         break;
       }
+      $was = 'dev:' . $d['device'];   // the earlier choice: the first id listed once over all drives, else the kernel name
+      foreach ($cand[$i] as $x) if ($listed[strtolower($x[0])] === 1) { $was = $x[0]; break; }
+      if (strtolower($was) !== strtolower($d['uid'])) $before[$i] = $was;
     }
     unset($d);
+    return $before;
   }
 
   /* How names compare: no /dev/ or /dev/disk/by-*\/ in front, no case. */
@@ -646,12 +690,12 @@ class DriveMap {
 
   /* btrfs members by devid, mounted file systems only: --mounted asks the kernel, so no drive is read or woken. The
    * device uuid (what "devid 2 uuid ... is missing" prints) is udev's ID_FS_UUID_SUB of the member partition. */
-  private function fromBtrfs(array &$drives, array $byDev): array {
+  private function fromBtrfs(array &$drives, array $byDev, array &$parts = []): array {
     $map = []; $fsid = null; $label = '';
     foreach (explode("\n", $this->command('btrfs-show', ['btrfs', 'filesystem', 'show', '--mounted', '--raw'])) as $line) {
       if (preg_match("/^Label: (?:'(.*)'|none)\s+uuid: ([0-9a-f-]{36})/", $line, $m)) { $label = $m[1] ?? ''; $fsid = $m[2]; continue; }
       if ($fsid === null || !preg_match('#^\s+devid\s+(\d+)\s.*\spath\s+(\S+)#', $line, $m)) continue;
-      $part = basename($m[2]);
+      $part = $this->devOf($m[2]);
       $dev = $part;
       if (preg_match('#^/dev/mapper/(.+)$#', $m[2], $mm)) $dev = $this->mapperOwner($drives, $mm[1]) ?? $dev;
       if (preg_match('/^md(\d+)(p\d+)?$/', $dev)) $dev = $this->mdOwner($drives, $dev) ?? $dev;
@@ -662,8 +706,18 @@ class DriveMap {
       foreach ($drives[$i]['parts'] as $p) if ($p['fs_uuid_sub'] !== '' && ($p['name'] === $part || count($drives[$i]['parts']) === 1)) $sub = $p['fs_uuid_sub'];
       $drives[$i]['btrfs'] = ['fsid' => $fsid, 'devid' => (int)$m[1], 'label' => $label, 'dev_uuid' => $sub];
       $map[$fsid][(int)$m[1]] = $i;
+      $parts[$part] = $fsid;
     }
     return $map;
+  }
+
+  /* The kernel name behind a path as btrfs and zpool print it: /dev/sde1 is sde1; a path under /dev/disk (a pool
+   * imported by id lists its members so) is the link's target. Reading a link opens no drive. */
+  private function devOf(string $path): string {
+    if (strpos($path, '/dev/disk/') !== 0) return basename($path);
+    $this->note('stat', $path);
+    $t = @readlink($this->path($path));
+    return $t === false ? basename($path) : basename($t);
   }
 
   private function mdOwner(array $drives, string $md): ?string {
@@ -684,7 +738,7 @@ class DriveMap {
     foreach ($paths as $k => $pp) {
       $pool = $pp[0]; $path = $pp[1];
       if (!isset($guids[$k]) || strpos($path, '/dev/') !== 0) continue;
-      $dev = basename($path);
+      $dev = $this->devOf($path);
       if (preg_match('#^/dev/mapper/(.+)$#', $path, $m)) $dev = $this->mapperOwner($drives, $m[1]) ?? $dev;
       $disk = $this->owner($dev, $byDev);
       if ($disk !== null) $drives[$byDev[$disk]]['zfs'] = ['pool' => $pool, 'guid' => $guids[$k][1], 'guid_hex' => self::decToHex($guids[$k][1])];
@@ -742,13 +796,15 @@ class DriveMap {
     return $c;
   }
 
-  private function writeCache(array $c): void {
+  private function writeCache(array $c, string $stamp): void {
     $f = $this->cacheFile();
     if ($f === null) return;
     if (!is_dir($this->cacheDir)) @mkdir($this->cacheDir, 0755, true);
-    $c['stamp'] = $this->stamp();
+    $c['stamp'] = $stamp;
+    $json = json_encode($c);
+    if ($json === false) return;   // a text with a byte that is not UTF-8: no cache this time, rather than an empty file
     $tmp = "$f." . getmypid();
-    if (@file_put_contents($tmp, json_encode($c)) !== false) @rename($tmp, $f);
+    if (@file_put_contents($tmp, $json) !== false) @rename($tmp, $f);
   }
 }
 

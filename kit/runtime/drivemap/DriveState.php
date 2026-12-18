@@ -52,20 +52,38 @@ class DriveState {
     return $out;
   }
 
-  /* Unraid's last SMART report for a slot: failed (an attribute failing now), error (one of the watched counters above 0),
-   * healthy, or not known. A drive in standby keeps its last report. */
+  /* Unraid's last SMART report for a slot: failed (an attribute failing now, a failed health line, an NVMe critical
+   * warning), error (one of the watched counters above 0), healthy, or not known. Healthy needs a line that says so: an
+   * ATA attribute table, a health line (ATA "PASSED", SCSI "SMART Health Status: OK"), the NVMe critical warning byte or
+   * the SCSI grown defect count. A report with none of these (an error text of smartctl) is not known. A drive in standby
+   * keeps its last report. */
   public static function smart(string $file, array $mon, string $name, bool $standby): array {
     $s = @file_get_contents($file);
     if ($s === false || trim($s) === '') return ['state' => 'unknown', 'text' => 'unknown', 'title' => $standby ? 'In standby, no SMART report yet (not woken to read one)' : 'No SMART report yet'];
     if (preg_match('/^SMART overall-health.*: *([A-Z]+)/m', $s, $m) && $m[1] === 'FAILED') return ['state' => 'failed', 'text' => 'failed', 'title' => 'SMART health check failed'];
+    $known = isset($m[1]) && $m[1] === 'PASSED';
+    if (preg_match('/^SMART Health Status: *(\S.*)$/m', $s, $m)) {   // SCSI: OK, or the drive's failure prediction
+      if (trim($m[1]) !== 'OK') return ['state' => 'failed', 'text' => 'failed', 'title' => 'SMART health status: ' . substr(trim($m[1]), 0, 80)];
+      $known = true;
+    }
+    if (preg_match('/^Critical Warning: *0x([0-9a-f]+)/mi', $s, $m)) {   // NVMe: any bit set (spare, temperature, reliability, read-only, backup)
+      if (hexdec($m[1]) !== 0) return ['state' => 'failed', 'text' => 'failed', 'title' => 'NVMe critical warning 0x' . $m[1]];
+      $known = true;
+    }
     $bad = []; $failing = false;
     foreach (preg_split('/\n/', $s) as $l) {
       $c = preg_split('/\s+/', trim($l));
       if (count($c) < 10 || !ctype_digit($c[0])) continue;
+      $known = true;
       if (strpos($c[8], 'FAILING_NOW') !== false) { $failing = true; $bad[] = str_replace('_', ' ', $c[1]) . ' failing now'; }
       elseif (in_array($c[0], self::SMART_CODES, true) && ctype_digit($c[9]) && (int)$c[9] > 0) $bad[] = str_replace('_', ' ', $c[1]) . ' ' . $c[9];
     }
+    if (preg_match('/^Elements in grown defect list: *(\d+)/m', $s, $m)) {   // SCSI: sectors the drive has replaced
+      $known = true;
+      if ((int)$m[1] > 0) $bad[] = 'Grown defects ' . $m[1];
+    }
     if ($failing) return ['state' => 'failed', 'text' => 'failed', 'title' => implode('; ', array_unique($bad))];
+    if (!$known) return ['state' => 'unknown', 'text' => 'unknown', 'title' => 'The SMART report holds no health data'];
     if ($bad && !empty($mon['smart'][str_replace('~', '', $name) . '.ack'])) return ['state' => 'healthy', 'text' => 'healthy', 'title' => 'Errors acknowledged on the Dashboard: ' . implode('; ', array_unique($bad))];
     return $bad ? ['state' => 'error', 'text' => 'error', 'title' => implode('; ', array_unique($bad))] : ['state' => 'healthy', 'text' => 'healthy', 'title' => 'No errors reported'];
   }

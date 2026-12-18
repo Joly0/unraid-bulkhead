@@ -40,6 +40,7 @@ class DriveEnclosures {
   private $root;
   private $dir;
   private $cabling;
+  private $lockWait;
   private $profiles = null;
   private $ids = [];
   private $subs = [];
@@ -48,6 +49,7 @@ class DriveEnclosures {
     $this->root = rtrim((string)($opt['root'] ?? (getenv('DRIVEMAP_ROOT') ?: '')), '/');
     $this->dir = (string)($opt['dir'] ?? (__DIR__ . '/enclosures'));
     $this->cabling = (array)($opt['cabling'] ?? []);
+    $this->lockWait = (float)($opt['lock_wait'] ?? 5);   // s saveCabling() waits for another writer of the file
   }
 
   /* Every profile, keyed by id. A profile that does not parse or lacks a field is left out. */
@@ -102,10 +104,11 @@ class DriveEnclosures {
       $unit = 0;
       foreach ($this->unitsOf($p) as $sw => $ctls) {
         $unit++;
+        $cab = $this->cablingOf($p, $sw, $ctls); $miss = $this->missing($p, $ctls) > 0;
         foreach ($drives as $d) {
           if (empty($d['pci_path']) || isset($out[$d['key']])) continue;
           $i = array_search(end($d['pci_path']), $ctls, true);
-          if ($i !== false) $out[$d['key']] = $this->where($p, $unit, $sw, $i + 1, $d['port_no'] ?? null);
+          if ($i !== false) $out[$d['key']] = $this->where($p, $unit, $sw, $i + 1, $d['port_no'] ?? null, $cab, $miss);
         }
       }
     }
@@ -117,7 +120,10 @@ class DriveEnclosures {
    * 'front' => [[['bay' => 'HDD9', 'key' => drive key or null], ...], ...], 'unplaced' => [drive keys with no bay],
    * 'card' => profile card name, 'subsystem' => the controllers' subsystem id, 'kinds' => profile bay_kinds (bay name
    * prefix => kind, "SSD" => "2.5in"), 'notes' => profile host_view (what a host can and cannot see of the enclosure),
-   * 'panel' => profile panel (where the trays and the parts sit on the front and the rear, for the drawing; [] if none)], ...] */
+   * 'panel' => profile panel (where the trays and the parts sit on the front and the rear, for the drawing; [] if none)], ...]
+   * A unit with fewer controllers on the bus than its card has carries 'missing' => how many (the key is absent otherwise).
+   * Nothing of such a unit is confirmed: 'cabling' and 'controllers' then list the controllers that answer, each with the
+   * group it feeds when its place on the card can be told from the switch, and 'cabling' is null when it cannot. */
   public function units(array $places): array {
     $out = [];
     foreach ($this->profiles() as $p) {
@@ -131,12 +137,13 @@ class DriveEnclosures {
         }
         $front = [];
         foreach ($p['front'] as $row) $front[] = array_map(function ($b) use ($byBay) { return ['bay' => $b, 'key' => $byBay[$b] ?? null]; }, $row);
-        [$cab, $confirmed, $ports] = $this->cablingOf($p, $sw);
+        [$cab, $confirmed, $ports] = $this->cablingOf($p, $sw, $ctls); $miss = $this->missing($p, $ctls);
         $out[] = ['profile' => $p['id'], 'name' => $p['name'], 'card' => (string)($p['card'] ?? ''), 'unit' => $unit, 'switch' => $sw,
                   'subsystem' => $this->pciSubsystem($ctls[0]), 'cabling' => $cab, 'confirmed' => $confirmed,
                   'kinds' => (array)($p['bay_kinds'] ?? []), 'notes' => array_values(array_map('strval', (array)($p['host_view'] ?? []))),
                   'ports_known' => is_array($ports), 'ports' => $ports, 'port_order_default' => !empty($p['calibration']['port_to_position_default']), 'controllers' => $ctls, 'groups' => $p['groups'],
-                  'front' => $front, 'unplaced' => $unplaced, 'panel' => is_array($p['panel'] ?? null) ? $p['panel'] : []];
+                  'front' => $front, 'unplaced' => $unplaced, 'panel' => is_array($p['panel'] ?? null) ? $p['panel'] : []]
+                + ($miss ? ['missing' => $miss] : []);
       }
     }
     return $out;
@@ -184,16 +191,56 @@ class DriveEnclosures {
     return is_array($j) ? $j : [];
   }
 
-  /* Store the cabling of the unit behind $switch, checked against its profile. ['ok' => true] or ['ok' => false, 'error' => text] */
+  /* The lock every writer of a cabling file holds from its read of the file to its rename: "<file>.lock" beside it. For a
+   * plugin that writes the file itself too:  $lock = DriveEnclosures::lockCabling($file);  if ($lock === null) not saved;
+   * read, change, write a temporary file, rename;  DriveEnclosures::unlockCabling($lock);
+   * null when another writer kept it for $wait seconds, or the lock file cannot be made. The kernel drops the lock when
+   * the process that holds it ends. A file system that has no locks at all does not stop the save (it goes on unlocked). */
+  public static function lockCabling(string $file, float $wait = 5.0) {
+    @mkdir(dirname($file), 0755, true);
+    $fh = @fopen("$file.lock", 'ce');
+    if (!$fh) return null;
+    $until = microtime(true) + $wait;
+    while (!@flock($fh, LOCK_EX | LOCK_NB, $busy)) {
+      if (!$busy) break;
+      if (microtime(true) >= $until) { fclose($fh); return null; }
+      usleep(10000);
+    }
+    return $fh;
+  }
+
+  public static function unlockCabling($lock): void {
+    if (is_resource($lock)) { @flock($lock, LOCK_UN); @fclose($lock); }
+  }
+
+  /* Store the cabling of the unit behind $switch, checked against its profile: a list of groups, or the object form
+   * ['groups' => [...], 'ports' => [...], 'confirmed' => bool]. ['ok' => true] only when it is in the file;
+   * else ['ok' => false, 'error' => text] */
   public function saveCabling(string $file, string $switch, $order): array {
     $unit = null;
     foreach ($this->units([]) as $u) if ($u['switch'] === $switch) $unit = $u;
     if (!$unit) return ['ok' => false, 'error' => 'No such enclosure on this server.'];
-    if (!self::validCabling($this->profiles()[$unit['profile']], $order)) return ['ok' => false, 'error' => 'Each controller needs a different group of bays.'];
-    $all = self::readCabling($file); $all[$switch] = array_map('intval', array_values($order));
-    @mkdir(dirname($file), 0755, true);
-    if (@file_put_contents("$file.new", json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false || !@rename("$file.new", $file))
-      return ['ok' => false, 'error' => 'The setting could not be saved.'];
+    if (!empty($unit['missing'])) return ['ok' => false, 'error' => 'A controller of this card does not answer. The cabling can be saved when all of them do.'];
+    $p = $this->profiles()[$unit['profile']];
+    if (!self::validCabling($p, $order)) return ['ok' => false, 'error' => 'Each controller needs a different group of bays.'];
+    if (isset($order['groups'])) {   // the object form is stored as an object, as cablingStored() reads it
+      $store = ['groups' => array_map('intval', array_values($order['groups']))];
+      if (isset($order['ports'])) {
+        if (!self::validPorts($p, $order['ports'])) return ['ok' => false, 'error' => 'The port order needs each position once.'];
+        $store['ports'] = array_map('intval', array_values($order['ports']));
+      }
+      if (isset($order['confirmed'])) $store['confirmed'] = $order['confirmed'] === true;
+    } else $store = array_map('intval', array_values($order));
+    $lock = self::lockCabling($file, $this->lockWait);
+    if ($lock === null) return ['ok' => false, 'error' => 'The setting could not be saved: another save of it has not ended.'];
+    try {
+      $all = self::readCabling($file); $all[$switch] = $store;
+      $json = json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+      $tmp = "$file." . getmypid() . '.new';   // one per writer: a writer that does not take the lock cannot rename this one's
+      if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $file)) { @unlink($tmp); return ['ok' => false, 'error' => 'The setting could not be saved.']; }
+    } finally {
+      self::unlockCabling($lock);
+    }
     $this->cabling = $all;
     return ['ok' => true];
   }
@@ -239,7 +286,50 @@ class DriveEnclosures {
 
   /* [group list or null, confirmed, port order or null] for one unit: the plugin's cabling (a list of groups, or an object
    * with groups, ports and confirmed), else the profile's defaults */
-  private function cablingOf(array $p, string $sw): array {
+  private function cablingOf(array $p, string $sw, array $ctls): array {
+    [$groups, $ok, $ports] = $this->cablingStored($p, $sw);
+    if ($this->missing($p, $ctls) === 0) return [$groups, $ok, $ports];
+    // A controller of the card is off the bus. The list index of the others no longer says which cable each feeds (they
+    // move up in PCI order), so nothing is confirmed, and a group is given only where the switch tells the controller's place.
+    $slots = is_array($groups) ? $this->slotsOf($p, $sw, $ctls) : null;
+    $left = null;
+    if ($slots !== null) {
+      $left = [];
+      foreach ($slots as $i => $at) $left[$i] = $groups[$at] ?? null;
+      if (in_array(null, $left, true)) $left = null;
+    }
+    return [$left, false, $ports];
+  }
+
+  /* how many controllers of its card a unit lacks (0: all there, or the profile does not say how many there are) */
+  private function missing(array $p, array $ctls): int {
+    $max = (int)($p['match']['controllers'] ?? 0);
+    return $max > 0 ? max(0, $max - count($ctls)) : 0;
+  }
+
+  /* The place on the card of each controller that answers: [index in $ctls => index among all controllers of the card].
+   * Told from the switch only when it has exactly one downstream port per controller of the profile and each controller
+   * sits directly under one of them: the ports stay on the bus when a controller behind one is gone. null when it cannot
+   * be told (no switch, another number of ports). */
+  private function slotsOf(array $p, string $sw, array $ctls): ?array {
+    $max = (int)($p['match']['controllers'] ?? 0);
+    $real = ($sw === 'none' || $max < 1) ? false : @realpath($this->path("/sys/bus/pci/devices/$sw"));
+    if ($real === false) return null;
+    $down = [];
+    foreach (@scandir($real) ?: [] as $n) if (preg_match('/^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]$/', $n) && is_dir("$real/$n")) $down[] = $n;
+    sort($down);
+    if (count($down) !== $max) return null;
+    $out = [];
+    foreach (array_values($ctls) as $i => $c) {
+      $at = array_search($this->parentOf($c), $down, true);
+      if ($at === false || in_array($at, $out, true)) return null;
+      $out[$i] = $at;
+    }
+    return $out;
+  }
+
+  /* the cabling as stored or as the profile's default, for a card with all its controllers */
+  private function cablingStored(array $p, string $sw): array {
     $c = $this->cabling[$sw] ?? null;
     $ptp = $p['calibration']['port_to_position'];
     $portsDefault = !empty($p['calibration']['port_to_position_default']);
@@ -290,21 +380,22 @@ class DriveEnclosures {
     foreach ($units as $sw => $ctls) {
       sort($ctls);
       if ($max > 0 && count($ctls) > $max) continue;   // more controllers than the card has: not this card
-      $out[(string)$sw] = $ctls;
+      $out[(string)$sw] = $ctls;   // fewer than the card has: a controller is off the bus, see cablingOf()
     }
     return $out;
   }
 
-  private function where(array $p, int $unit, string $sw, int $ctl, ?int $port): array {
-    [$cab, $confirmed, $ptp] = $this->cablingOf($p, $sw);
+  private function where(array $p, int $unit, string $sw, int $ctl, ?int $port, array $cabling, bool $miss): array {
+    [$cab, $confirmed, $ptp] = $cabling;
     $group = is_array($cab) ? ($cab[$ctl - 1] ?? null) : null;
     $pos = (is_array($ptp) && $port !== null) ? ($ptp[$port - 1] ?? null) : null;
     $bay = ($group !== null && $pos !== null) ? ($p['groups'][(string)$group][$pos - 1] ?? null) : null;
     $name = $sw === 'none' ? (string)$p['name'] : "{$p['name']} $unit";   // bays built in: the server itself, no unit number
     $todo = !empty($p['calibration']['port_to_position_default']) ? 'bay order not confirmed' : 'cabling not confirmed';
+    if ($miss) $todo = 'not confirmed: a controller of the card does not answer';   // $ctl then counts the ones that do
     if ($bay !== null) $label = "$name, $bay" . ($confirmed ? '' : " ($todo)");
-    elseif ($group !== null) { $g = array_values($p['groups'][(string)$group] ?? []); $label = "$name, cable $group" . ($g ? " ({$g[0]}-" . end($g) . ')' : '') . ($port !== null ? ", port $port" : ''); }
-    else $label = "$name, controller $ctl" . ($port !== null ? ", port $port" : '');
+    elseif ($group !== null) { $g = array_values($p['groups'][(string)$group] ?? []); $label = "$name, cable $group" . ($g ? " ({$g[0]}-" . end($g) . ')' : '') . ($port !== null ? ", port $port" : '') . ($miss ? " ($todo)" : ''); }
+    else $label = "$name, controller $ctl" . ($port !== null ? ", port $port" : '') . ($miss ? " ($todo)" : '');
     return ['profile' => $p['id'], 'name' => $p['name'], 'unit' => $unit, 'switch' => $sw, 'controller' => $ctl, 'port' => $port,
             'group' => $group === null ? null : (int)$group, 'bay' => $bay, 'confirmed' => $confirmed, 'label' => $label];
   }

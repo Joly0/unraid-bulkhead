@@ -2,6 +2,10 @@
 
 Copied by the build from the <CHANGES> block of unraid-bulkhead.plg; edit the .plg, not this file.
 
+## 2026.12.18a
+- Author shown as luuvasara (was "Bulkhead project").
+- The Plugins page shows the name Bulkhead and its description, not the plugin ID: the package now has its README.
+
 ## 2026.12.16a
 - Docker cap: new default "auto". It works out what Docker can have from what the host needs: RAM, minus Shmem and kernel memory outside Docker, minus memory of VMs, minus a reserve for the host and the early OOM kill threshold. Settings shows the sum. VM memory that is also shared memory counts once. Never under a quarter of RAM. A value you saved earlier (75% was the default before) stays as it is.
 - Caps suggestions leave out a peak that came within an hour of a kill, a would-kill or a no-victim event, because that peak is the runaway, not the normal size. An incident shortly before midnight also leaves out the next day's maximum. The reason under each suggestion names the peak that was left out.

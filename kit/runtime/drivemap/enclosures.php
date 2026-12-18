@@ -5,7 +5,7 @@
  *   action=bays                          {"ok":true,"bays":{"sdk":{"bay":"HDD1","unit":"QNAP TL-D1600S 1",...}}}   read-only
  *   action=locate_status                 {"ok":true,"running":bool,"device":...,"left":s}                           read-only
  *   action=locate&dev=sdk[&spinup=yes]   read the drive for 20 s so its light flashes (read-only on the drive)
- *   action=locate_stop
+ *   action=locate_stop                   {"ok":true,"running":false} | {"ok":false,"error":...,"running":true,"device":...,"left":s} while the read has not ended
  *   action=cabling&switch=...&order[]=   store the confirmed cabling of a unit in /boot/config/plugins/<plugin>/enclosures.json
  * The plugin is the directory above this one. */
 require_once __DIR__ . '/EnclosureView.php';

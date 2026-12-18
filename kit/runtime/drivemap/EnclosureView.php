@@ -229,7 +229,7 @@ function enclosure_bay_text(array $b): string {
  * (data-enc-unit, data-enc-bay) from the endpoint's action=view. */
 function enclosure_front_html(array $u): string {
   if (enclosure_panel_ok($u)) return enclosure_panel_html($u);
-  $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
+  $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); };
   $uid = $h("{$u['profile']}-{$u['unit']}");
   $kinds = array_unique(array_filter(array_column($u['bays'], 'kind')));
   $cap = 'Front view, as the bays are labelled on the unit' . (count($kinds) > 1 ? ' (' . implode(', ', array_map(function ($p, $k) { return "$p bays $k"; }, array_keys($u['kinds']), array_values($u['kinds']))) . ')' : '');
@@ -267,11 +267,11 @@ function enclosure_panel_ok(array $u): bool {
 
 function enclosure_svg_n($v): string { return rtrim(rtrim(number_format((float)$v, 1, '.', ''), '0'), '.'); }
 function enclosure_svg_text($x, $y, string $t, string $cls, string $anchor = 'middle'): string {
-  return '<text x="' . enclosure_svg_n($x) . '" y="' . enclosure_svg_n($y) . '" class="' . $cls . '" text-anchor="' . $anchor . '">' . htmlspecialchars($t, ENT_QUOTES, 'UTF-8') . '</text>';
+  return '<text x="' . enclosure_svg_n($x) . '" y="' . enclosure_svg_n($y) . '" class="' . $cls . '" text-anchor="' . $anchor . '">' . htmlspecialchars($t, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</text>';
 }
 function enclosure_svg_rect(array $b, string $cls, float $rx = 2, string $title = ''): string {
   return '<rect x="' . enclosure_svg_n($b[0]) . '" y="' . enclosure_svg_n($b[1]) . '" width="' . enclosure_svg_n($b[2]) . '" height="' . enclosure_svg_n($b[3]) . '" rx="' . enclosure_svg_n($rx) . '" class="' . $cls . '">'
-    . ($title !== '' ? '<title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</title></rect>' : '</rect>');
+    . ($title !== '' ? '<title>' . htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</title></rect>' : '</rect>');
 }
 /* a slot name cut to what a tray can hold; the full name is in the tray's title */
 function enclosure_svg_fit(string $s, int $max): string {
@@ -283,14 +283,14 @@ function enclosure_svg_fit(string $s, int $max): string {
  * live refresh only changes texts and classes. */
 function enclosure_svg_tray(array $b, float $x, float $y, float $w, float $h): string {
   $s = $w < 40;                                      // a 2.5in tray
-  $t = htmlspecialchars(enclosure_bay_text($b), ENT_QUOTES, 'UTF-8');
+  $t = htmlspecialchars(enclosure_bay_text($b), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
   $cx = $x + $w / 2;
   $bad = in_array($b['smart']['state'], ['error', 'failed'], true);
   $f = $s ? [13, 31, 44, 56, 62, 3, 74, 7, 4.5, 30, 16, 9] : [16, 40, 57, 72, 80, 4, 96, 9, 6, 56, 28, 14];
   [$yBay, $yTemp, $yDev, $ySlot, $yBar, $hBar, $yWarn, $rWarn, $rLock, $yLock, $yHandle, $hHandle] = $f;
   $warn = 'M' . enclosure_svg_n($cx) . ',' . enclosure_svg_n($y + $yWarn - $rWarn) . ' l' . enclosure_svg_n($rWarn) . ',' . enclosure_svg_n($rWarn * 1.7) . ' h-' . enclosure_svg_n(2 * $rWarn) . ' z';
-  return '<g class="enc-bay enc-' . htmlspecialchars($b['state'], ENT_QUOTES, 'UTF-8') . ($s ? ' enc-tray-s' : '') . ($bad ? ' enc-smart-bad' : '') . '" tabindex="0" role="img" aria-label="' . $t . '" data-enc-bay="'
-    . htmlspecialchars($b['bay'], ENT_QUOTES, 'UTF-8') . '" data-enc-dev="' . htmlspecialchars($b['device'], ENT_QUOTES, 'UTF-8') . '"><title>' . $t . '</title>'
+  return '<g class="enc-bay enc-' . htmlspecialchars($b['state'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ($s ? ' enc-tray-s' : '') . ($bad ? ' enc-smart-bad' : '') . '" tabindex="0" role="img" aria-label="' . $t . '" data-enc-bay="'
+    . htmlspecialchars($b['bay'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" data-enc-dev="' . htmlspecialchars($b['device'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"><title>' . $t . '</title>'
     . enclosure_svg_rect([$x, $y, $w, $h], 'enc-tray', 3)
     . enclosure_svg_text($cx, $y + $yBay, $b['bay'], 'enc-t-bay')
     . enclosure_svg_text($cx, $y + $yTemp, enclosure_temp_short($b), 'enc-t-temp')
@@ -373,7 +373,7 @@ function enclosure_svg_part(array $p, array $ctx): string {
  * SFF-8088 ports with the drives the server sees behind each), from the profile's panel. The LEDs, the LCD, the fans and the
  * switches are the enclosure's own: they are drawn, never coloured as if read. */
 function enclosure_panel_html(array $u): string {
-  $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
+  $h = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); };
   $P = $u['panel']; $F = $P['front']; $R = $P['rear'];
   $uid = $h("{$u['profile']}-{$u['unit']}");
   $byBay = []; foreach ($u['bays'] as $b) $byBay[$b['bay']] = $b;
@@ -427,7 +427,7 @@ function enclosure_panel_html(array $u): string {
      . '<li><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6,1 l5,9 h-10 z" class="enc-key-warn"/></svg>SMART error</li>'
      . '<li><svg viewBox="0 0 20 12" aria-hidden="true"><rect x="1" y="1" width="18" height="10" rx="2" class="enc-key-empty"/></svg>empty bay</li>'
      . "</ul>\n"
-     . '<p class="enc-note">The state is Unraid\'s, the temperature the one it last read (°C; stby: in standby, ?: no reading). ' . htmlspecialchars((string)($P['note'] ?? 'The LEDs, the LCD, the fans and the switches are the enclosure\'s own: drawn where they sit, not read.'), ENT_NOQUOTES, 'UTF-8') . "</p>\n</figure>\n";
+     . '<p class="enc-note">The state is Unraid\'s, the temperature the one it last read (°C; stby: in standby, ?: no reading). ' . htmlspecialchars((string)($P['note'] ?? 'The LEDs, the LCD, the fans and the switches are the enclosure\'s own: drawn where they sit, not read.'), ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</p>\n</figure>\n";
   return $o;
 }
 
